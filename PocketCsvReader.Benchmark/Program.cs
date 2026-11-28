@@ -67,6 +67,7 @@ public class Program
                 typeof(FixedWidthBuffering),
 #if NET10_0
                 typeof(RealWorkloadWithCsv.RealWorkloadWithCsvBenchmark),
+                typeof(RealWorkloadWithCsv.ParquetRealCsvBenchmark),
 #endif
             ]).Run(args,
                 ManualConfig.Create(DefaultConfig.Instance).AddJob(Job.Default.DontEnforcePowerPlan().AsDefault()));

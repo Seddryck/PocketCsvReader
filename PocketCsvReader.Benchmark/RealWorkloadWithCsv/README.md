@@ -13,3 +13,20 @@ This comparison targets .NET 10. Run it from the repository root:
 ```powershell
 dotnet run --project PocketCsvReader.Benchmark -c Release -f net10.0 -- --filter '*RealWorkloadWithCsvBenchmark*'
 ```
+
+## Parquet comparison
+
+This comparison uses the same 50,000 rows and seven typed fields as the original RealCsv UTF-8 case. The CSV reader uses the default parser settings with headers enabled. The Parquet prototype uses ParquetSharp 25.0.1 and reads a Snappy-compressed file with one row group and the writer's default dictionary settings. Setup constructs both inputs and verifies every value before timing. Each timed pass opens a new reader over an in-memory input and consumes all seven fields.
+
+```powershell
+dotnet run --project PocketCsvReader.Benchmark -c Release -f net10.0 -- --filter '*ParquetRealCsvBenchmark*'
+```
+
+Measured on November 28, 2026 using BenchmarkDotNet 0.15.8, .NET 10.0.15, Windows 11 x64, and an Intel Core Ultra 9 275HX.
+
+| Reader | Mean per 50,000 rows | StdDev | Throughput | Managed allocations per pass | Input size |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| CSV, untuned UTF-8 | 23.03 ms | 0.21 ms | 2.17M rows/s | 8.74 MiB | 3,288,084 bytes |
+| Parquet, Snappy | 14.91 ms | 0.26 ms | 3.35M rows/s | 7.58 MiB | 362,961 bytes |
+
+Parquet delivered 1.54× the throughput and its input was 89% smaller. It also triggered about 359 Gen 2 collections per 1,000 passes, compared with zero for CSV during the measured run. The prototype buffers all selected columns for the current row group. Managed allocations measure allocation volume, with native allocations and peak memory outside the measurement. These timings cover reading and decoding from memory. Input generation, conversion, and disk I/O are outside the timed region.
