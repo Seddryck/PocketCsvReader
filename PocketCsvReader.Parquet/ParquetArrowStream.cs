@@ -19,34 +19,67 @@ internal sealed class ParquetArrowStream(
 
     public Schema Schema => batches.Schema;
 
-    public static ParquetArrowStream Open(string? filename, Stream? input, int batchSize, bool leaveOpen,
-        bool asynchronous, CancellationToken cancellationToken = default)
+    public static ParquetArrowStream Open(string filename, int batchSize)
     {
-        Stream? ownedInput = leaveOpen ? null : input;
+        using var properties = CreateProperties(batchSize);
+        var reader = new FileReader(filename, arrowProperties: properties);
+        return OpenBatches(reader, null, null, null, CancellationToken.None);
+    }
+
+    public static ParquetArrowStream Open(Stream input, int batchSize, bool leaveOpen)
+        => OpenInput(input, batchSize, leaveOpen, null, CancellationToken.None);
+
+    public static ValueTask<IArrowArrayStream> OpenAsync(string filename, int batchSize, CancellationToken cancellationToken)
+        => RunOpen(() => OpenAsyncInput(
+            new FileStream(filename, FileMode.Open, FileAccess.Read, FileShare.Read, 4096, FileOptions.Asynchronous),
+            batchSize, leaveOpen: false, cancellationToken), cancellationToken);
+
+    public static ValueTask<IArrowArrayStream> OpenAsync(Stream input, int batchSize, bool leaveOpen,
+        CancellationToken cancellationToken)
+        => RunOpen(() => OpenAsyncInput(input, batchSize, leaveOpen, cancellationToken), cancellationToken);
+
+    private static ValueTask<IArrowArrayStream> RunOpen(Func<IArrowArrayStream> open, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        // The callback must run even if cancellation races with scheduling, so it can release owned input.
+        return new ValueTask<IArrowArrayStream>(Task.Run(open, CancellationToken.None));
+    }
+
+    private static ParquetArrowStream OpenAsyncInput(Stream input, int batchSize, bool leaveOpen, CancellationToken cancellationToken)
+    {
+        var asyncInput = new AsyncParquetInput(input) { CancellationToken = cancellationToken };
+        return OpenInput(input, batchSize, leaveOpen, asyncInput, cancellationToken);
+    }
+
+    private static ParquetArrowStream OpenInput(Stream input, int batchSize, bool leaveOpen,
+        AsyncParquetInput? asyncInput, CancellationToken cancellationToken)
+    {
+        var ownedInput = leaveOpen ? null : input;
         ManagedRandomAccessFile? file = null;
-        FileReader? reader = null;
-        IArrowArrayStream? batches = null;
+        FileReader reader;
         try
         {
             cancellationToken.ThrowIfCancellationRequested();
-            if (asynchronous && input is null)
-            {
-                ArgumentNullException.ThrowIfNull(filename);
-                input = ownedInput = new FileStream(filename, FileMode.Open, FileAccess.Read, FileShare.Read,
-                    bufferSize: 4096, FileOptions.Asynchronous);
-            }
+            using var properties = CreateProperties(batchSize);
+            file = new ManagedRandomAccessFile(asyncInput ?? input, leaveOpen: true);
+            reader = new FileReader(file, arrowProperties: properties);
+        }
+        catch
+        {
+            Release(null, null, file, ownedInput);
+            cancellationToken.ThrowIfCancellationRequested();
+            throw;
+        }
 
-            var asyncInput = asynchronous && input is not null
-                ? new AsyncParquetInput(input) { CancellationToken = cancellationToken }
-                : null;
-            using var properties = ArrowReaderProperties.GetDefault();
-            properties.BatchSize = batchSize;
-            properties.PreBuffer = false;
-            if (input is not null)
-                file = new ManagedRandomAccessFile(asyncInput ?? input, leaveOpen: true);
-            reader = file is null
-                ? new FileReader(filename ?? throw new ArgumentNullException(nameof(filename)), arrowProperties: properties)
-                : new FileReader(file, arrowProperties: properties);
+        return OpenBatches(reader, file, ownedInput, asyncInput, cancellationToken);
+    }
+
+    private static ParquetArrowStream OpenBatches(FileReader reader, ManagedRandomAccessFile? file, Stream? ownedInput,
+        AsyncParquetInput? asyncInput, CancellationToken cancellationToken)
+    {
+        IArrowArrayStream? batches = null;
+        try
+        {
             batches = reader.GetRecordBatchReader();
             cancellationToken.ThrowIfCancellationRequested();
             if (asyncInput is not null)
@@ -61,13 +94,12 @@ internal sealed class ParquetArrowStream(
         }
     }
 
-    public static ValueTask<IArrowArrayStream> OpenAsync(string? filename, Stream? input, int batchSize, bool leaveOpen,
-        CancellationToken cancellationToken)
+    private static ArrowReaderProperties CreateProperties(int batchSize)
     {
-        cancellationToken.ThrowIfCancellationRequested();
-        // The callback must run even if cancellation races with scheduling, so it can release owned input.
-        return new ValueTask<IArrowArrayStream>(Task.Run<IArrowArrayStream>(
-            () => Open(filename, input, batchSize, leaveOpen, asynchronous: true, cancellationToken), CancellationToken.None));
+        var properties = ArrowReaderProperties.GetDefault();
+        properties.BatchSize = batchSize;
+        properties.PreBuffer = false;
+        return properties;
     }
 
     public ValueTask<RecordBatch?> ReadNextRecordBatchAsync(CancellationToken cancellationToken = default)

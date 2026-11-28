@@ -15,7 +15,7 @@ public sealed partial class ParquetReader : IArrowStreamSource
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(filename);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(batchSize);
-        return ReadBatches(() => ParquetArrowStream.Open(filename, null, batchSize, leaveOpen: false, asynchronous: false));
+        return ReadBatches(() => ParquetArrowStream.Open(filename, batchSize));
     }
 
     /// <summary>Reads Arrow batches from a readable, seekable Parquet stream.</summary>
@@ -24,7 +24,7 @@ public sealed partial class ParquetReader : IArrowStreamSource
     {
         ValidateStream(stream);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(batchSize);
-        return ReadBatches(() => ParquetArrowStream.Open(null, stream, batchSize, leaveOpen, asynchronous: false));
+        return ReadBatches(() => ParquetArrowStream.Open(stream, batchSize, leaveOpen));
     }
 
     /// <summary>Asynchronously reads Arrow batches from a Parquet file opened on enumeration.</summary>
@@ -45,7 +45,7 @@ public sealed partial class ParquetReader : IArrowStreamSource
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(filename);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(batchSize);
-        return ParquetArrowStream.Open(filename, null, batchSize, leaveOpen: false, asynchronous: false);
+        return ParquetArrowStream.Open(filename, batchSize);
     }
 
     /// <summary>Opens an Arrow stream over a readable, seekable Parquet stream.</summary>
@@ -54,7 +54,7 @@ public sealed partial class ParquetReader : IArrowStreamSource
     {
         ValidateStream(stream);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(batchSize);
-        return ParquetArrowStream.Open(null, stream, batchSize, leaveOpen, asynchronous: false);
+        return ParquetArrowStream.Open(stream, batchSize, leaveOpen);
     }
 
     /// <summary>Asynchronously opens an Arrow stream over a Parquet file.</summary>
@@ -64,7 +64,7 @@ public sealed partial class ParquetReader : IArrowStreamSource
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(filename);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(batchSize);
-        return ParquetArrowStream.OpenAsync(filename, null, batchSize, leaveOpen: false, cancellationToken);
+        return ParquetArrowStream.OpenAsync(filename, batchSize, cancellationToken);
     }
 
     /// <summary>Asynchronously opens an Arrow stream over a readable, seekable Parquet stream.</summary>
@@ -77,7 +77,7 @@ public sealed partial class ParquetReader : IArrowStreamSource
     {
         ValidateStream(stream);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(batchSize);
-        return ParquetArrowStream.OpenAsync(null, stream, batchSize, leaveOpen, cancellationToken);
+        return ParquetArrowStream.OpenAsync(stream, batchSize, leaveOpen, cancellationToken);
     }
 
     IArrowArrayStream IArrowStreamSource.ToArrowStream(string filename) => ToArrowStream(filename);
