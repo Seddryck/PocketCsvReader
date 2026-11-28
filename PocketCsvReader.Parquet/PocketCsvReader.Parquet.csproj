@@ -4,7 +4,7 @@
     <PackageTags>Parquet DataReader</PackageTags>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="Apache.Arrow" Version="23.0.0" />
+    <ProjectReference Include="..\PocketCsvReader.Arrow\PocketCsvReader.Arrow.csproj" />
     <PackageReference Include="ParquetSharp" Version="25.0.1" />
   </ItemGroup>
 </Project>

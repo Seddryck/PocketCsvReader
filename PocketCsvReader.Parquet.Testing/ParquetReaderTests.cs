@@ -2,6 +2,7 @@ using System.Data;
 using Apache.Arrow;
 using NUnit.Framework;
 using ParquetSharp;
+using PocketCsvReader.Arrow;
 
 namespace PocketCsvReader.Parquet.Testing;
 
@@ -167,11 +168,183 @@ public class ParquetReaderTests
         Assert.That(stream.CanRead, Is.False);
     }
 
+    [Test]
+    public async Task ArrowStreamUsesAsyncOnlyInputForOpeningAndReading()
+    {
+        using var fixture = CreateFile();
+        using var input = new AsyncOnlyParquetInput(fixture.ToArray());
+        using var stream = await new ParquetReader().ToArrowStreamAsync(input, batchSize: 2, leaveOpen: true);
+        Assert.That(input.AsyncReads, Is.Positive);
+        Assert.That(stream.Schema.FieldsList.Select(field => field.Name), Is.EqualTo(new[] { "Id", "Name", "Count" }));
+
+        var readsAfterOpen = input.AsyncReads;
+        using var first = await stream.ReadNextRecordBatchAsync();
+        using var second = await stream.ReadNextRecordBatchAsync();
+        Assert.That(first!.Length, Is.EqualTo(2));
+        Assert.That(((Int32Array)second!.Column(0)).GetValue(0), Is.EqualTo(3));
+        Assert.That(await stream.ReadNextRecordBatchAsync(), Is.Null);
+        Assert.That(input.AsyncReads, Is.GreaterThan(readsAfterOpen));
+        stream.Dispose();
+        Assert.That(input.CanRead, Is.True);
+    }
+
+    [Test]
+    public async Task ImplementsArrowStreamSourceForSyncStreamsAndAsyncBatches()
+    {
+        IArrowStreamSource reader = new ParquetReader();
+        using var input = CreateFile();
+        using (var stream = reader.ToArrowStream(input))
+        using (var batch = await stream.ReadNextRecordBatchAsync())
+            Assert.That(batch!.Length, Is.EqualTo(3));
+        Assert.That(input.CanRead, Is.False);
+
+        using var fixture = CreateFile();
+        using var asyncInput = new AsyncOnlyParquetInput(fixture.ToArray());
+        await foreach (var batch in reader.ToArrowBatchesAsync(asyncInput))
+        {
+            using (batch)
+                Assert.That(batch.Length, Is.EqualTo(3));
+            break;
+        }
+        Assert.That(asyncInput.CanRead, Is.False);
+    }
+
+    [Test]
+    public async Task ReadsArrowBatchesAsyncFromAFile()
+    {
+        using var fixture = CreateFile();
+        var filename = Path.GetTempFileName();
+        try
+        {
+            await File.WriteAllBytesAsync(filename, fixture.ToArray());
+            var lengths = new List<int>();
+            await foreach (var batch in new ParquetReader().ToArrowBatchesAsync(filename, batchSize: 2))
+            {
+                using (batch)
+                    lengths.Add(batch.Length);
+            }
+            Assert.That(lengths, Is.EqualTo(new[] { 2, 1 }));
+        }
+        finally
+        {
+            File.Delete(filename);
+        }
+    }
+
+    [Test]
+    public async Task CancellingArrowOpenReleasesOwnedInput()
+    {
+        using var fixture = CreateFile();
+        using var input = new AsyncOnlyParquetInput(fixture.ToArray()) { PauseReads = true };
+        using var cancellation = new CancellationTokenSource();
+        var pending = new ParquetReader().ToArrowStreamAsync(input, cancellationToken: cancellation.Token).AsTask();
+
+        try
+        {
+            await input.ReadStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        }
+        finally
+        {
+            cancellation.Cancel();
+        }
+        await Assert.CatchAsync<OperationCanceledException>(async () => await pending);
+        Assert.That(input.CanRead, Is.False);
+    }
+
+    [Test]
+    public async Task CancelsAnInFlightArrowBatchRead()
+    {
+        using var fixture = CreateFile();
+        using var input = new AsyncOnlyParquetInput(fixture.ToArray());
+        using var stream = await new ParquetReader().ToArrowStreamAsync(input, batchSize: 1);
+        using var cancellation = new CancellationTokenSource();
+        input.PauseReads = true;
+        var pending = DrainBatches();
+
+        try
+        {
+            await input.ReadStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        }
+        finally
+        {
+            cancellation.Cancel();
+        }
+        await Assert.CatchAsync<OperationCanceledException>(async () => await pending);
+        stream.Dispose();
+        Assert.That(input.CanRead, Is.False);
+
+        async Task DrainBatches()
+        {
+            while (await stream.ReadNextRecordBatchAsync(cancellation.Token) is { } batch)
+                batch.Dispose();
+        }
+    }
+
+    [Test]
+    public async Task CancellingAsyncEnumerationWhileBetweenBatchesClosesInput()
+    {
+        using var input = CreateFile();
+        using var cancellation = new CancellationTokenSource();
+        await using var batches = new ParquetReader().ToArrowBatchesAsync(input, batchSize: 1)
+            .GetAsyncEnumerator(cancellation.Token);
+        Assert.That(await batches.MoveNextAsync(), Is.True);
+        batches.Current.Dispose();
+
+        cancellation.Cancel();
+        await Assert.CatchAsync<OperationCanceledException>(async () => await batches.MoveNextAsync());
+        Assert.That(input.CanRead, Is.False);
+    }
+
+    private sealed class AsyncOnlyParquetInput(byte[] data) : Stream
+    {
+        private readonly MemoryStream _input = new(data, writable: false);
+
+        public bool PauseReads { get; set; }
+        public int AsyncReads { get; private set; }
+        public TaskCompletionSource ReadStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public override bool CanRead => _input.CanRead;
+        public override bool CanSeek => _input.CanSeek;
+        public override bool CanWrite => false;
+        public override long Length => _input.Length;
+        public override long Position
+        {
+            get => _input.Position;
+            set => _input.Position = value;
+        }
+
+        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException("Synchronous read.");
+        public override int Read(Span<byte> buffer) => throw new NotSupportedException("Synchronous read.");
+
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            AsyncReads++;
+            await Task.Yield();
+            if (PauseReads)
+            {
+                ReadStarted.TrySetResult();
+                await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+            }
+            return await _input.ReadAsync(buffer, cancellationToken);
+        }
+
+        public override long Seek(long offset, SeekOrigin origin) => _input.Seek(offset, origin);
+        public override void Flush() => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+                _input.Dispose();
+            base.Dispose(disposing);
+        }
+    }
+
     private static MemoryStream CreateFile()
     {
         var stream = new MemoryStream();
         ParquetSharp.Column[] columns = [new Column<int>("Id"), new Column<string>("Name"), new Column<int?>("Count")];
-        using (var writer = new ParquetFileWriter(stream, columns, compression: Compression.Snappy, leaveOpen: true))
+        using (var writer = new ParquetFileWriter(stream, columns, compression: ParquetSharp.Compression.Snappy, leaveOpen: true))
         {
             AppendGroup(writer, [1, 2], ["same", "same"], [null, 20]);
             AppendGroup(writer, [3], ["same"], [30]);
