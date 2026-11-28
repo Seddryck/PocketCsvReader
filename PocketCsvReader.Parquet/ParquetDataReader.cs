@@ -26,43 +26,10 @@ public sealed class ParquetDataReader : DbDataReader
         try
         {
             var metadata = file.FileMetaData;
-            var schema = metadata.Schema;
             _rowGroupCount = metadata.NumRowGroups;
             _hasRows = metadata.NumRows > 0;
 
-            var fileOrdinals = new Dictionary<string, int>(StringComparer.Ordinal);
-            var fileNames = new string[schema.NumColumns];
-            for (var index = 0; index < schema.NumColumns; index++)
-            {
-                var descriptor = schema.Column(index);
-                using var path = descriptor.Path;
-                if (descriptor.MaxRepetitionLevel != 0 || path.ToDotVector().Length != 1)
-                    throw new NotSupportedException("The Parquet reader supports flat schemas only.");
-                if (!fileOrdinals.TryAdd(descriptor.Name, index))
-                    throw new NotSupportedException($"Duplicate Parquet column name '{descriptor.Name}'.");
-                fileNames[index] = descriptor.Name;
-            }
-
-            var selected = columns?.ToArray() ?? fileNames;
-            if (selected.Length == 0)
-                throw new ArgumentException("Select at least one column.", nameof(columns));
-
-            var selectedNames = new HashSet<string>(StringComparer.Ordinal);
-            _columns = new ColumnInfo[selected.Length];
-            for (var index = 0; index < selected.Length; index++)
-            {
-                var name = selected[index];
-                if (name is null || !fileOrdinals.TryGetValue(name, out var sourceOrdinal))
-                    throw new ArgumentException($"Unknown Parquet column '{name}'.", nameof(columns));
-                if (!selectedNames.Add(name))
-                    throw new ArgumentException($"Column '{name}' was selected more than once.", nameof(columns));
-
-                var descriptor = schema.Column(sourceOrdinal);
-                var (_, logicalType) = file.LogicalTypeFactory.GetSystemTypes(descriptor, null);
-                _columns[index] = new ColumnInfo(
-                    sourceOrdinal, name, Nullable.GetUnderlyingType(logicalType) ?? logicalType,
-                    descriptor.MaxDefinitionLevel != 0);
-            }
+            _columns = SelectColumns(metadata.Schema, file.LogicalTypeFactory, columns);
         }
         catch
         {
@@ -237,6 +204,52 @@ public sealed class ParquetDataReader : DbDataReader
         return count;
     }
 
+    private static ColumnInfo[] SelectColumns(SchemaDescriptor schema, LogicalTypeFactory typeFactory, IReadOnlyList<string>? columns)
+    {
+        var fileNames = new string[schema.NumColumns];
+        var fileOrdinals = ReadFlatSchema(schema, fileNames);
+        var selected = columns?.ToArray() ?? fileNames;
+        if (selected.Length == 0)
+            throw new ArgumentException("Select at least one column.", nameof(columns));
+
+        var selectedNames = new HashSet<string>(StringComparer.Ordinal);
+        var result = new ColumnInfo[selected.Length];
+        for (var index = 0; index < result.Length; index++)
+        {
+            var name = selected[index];
+            if (name is null || !fileOrdinals.TryGetValue(name, out var sourceOrdinal))
+                throw new ArgumentException($"Unknown Parquet column '{name}'.", nameof(columns));
+            if (!selectedNames.Add(name))
+                throw new ArgumentException($"Column '{name}' was selected more than once.", nameof(columns));
+
+            var descriptor = schema.Column(sourceOrdinal);
+            var (_, logicalType) = typeFactory.GetSystemTypes(descriptor, null);
+            result[index] = new ColumnInfo(sourceOrdinal, name, Nullable.GetUnderlyingType(logicalType) ?? logicalType,
+                descriptor.MaxDefinitionLevel != 0);
+        }
+
+        return result;
+    }
+
+    private static Dictionary<string, int> ReadFlatSchema(SchemaDescriptor schema, string[] fileNames)
+    {
+        var fileOrdinals = new Dictionary<string, int>(fileNames.Length, StringComparer.Ordinal);
+        for (var index = 0; index < fileNames.Length; index++)
+        {
+            var descriptor = schema.Column(index);
+            using var path = descriptor.Path;
+            if (descriptor.MaxRepetitionLevel != 0 || path.ToDotVector().Length != 1)
+                throw new NotSupportedException("The Parquet reader supports flat schemas only.");
+
+            var name = descriptor.Name;
+            if (!fileOrdinals.TryAdd(name, index))
+                throw new NotSupportedException($"Duplicate Parquet column name '{name}'.");
+            fileNames[index] = name;
+        }
+
+        return fileOrdinals;
+    }
+
     private ColumnInfo GetColumn(int ordinal)
         => (uint)ordinal < (uint)FieldCount ? _columns[ordinal] : throw new IndexOutOfRangeException();
 
@@ -246,6 +259,6 @@ public sealed class ParquetDataReader : DbDataReader
 
     private sealed class ReadColumn(int rowCount) : ILogicalColumnReaderVisitor<Array>
     {
-        public Array OnLogicalColumnReader<T>(LogicalColumnReader<T> reader) => reader.ReadAll(rowCount);
+        public Array OnLogicalColumnReader<T>(LogicalColumnReader<T> columnReader) => columnReader.ReadAll(rowCount);
     }
 }

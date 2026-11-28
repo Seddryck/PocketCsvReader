@@ -51,7 +51,6 @@ internal sealed class AsyncParquetInput(Stream input) : Stream
     private int ReadInput(Memory<byte> buffer)
     {
         CancellationToken.ThrowIfCancellationRequested();
-        var read = input.ReadAsync(buffer, CancellationToken);
-        return read.IsCompletedSuccessfully ? read.Result : read.AsTask().GetAwaiter().GetResult();
+        return input.ReadAsync(buffer, CancellationToken).AsTask().GetAwaiter().GetResult();
     }
 }
