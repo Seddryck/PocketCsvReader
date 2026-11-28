@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Description>Read flat Apache Parquet files through an ADO.NET data reader.</Description>
+    <PackageTags>Parquet DataReader</PackageTags>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="ParquetSharp" Version="25.0.1" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,251 @@
+using System.Collections;
+using System.Data;
+using System.Data.Common;
+using ParquetSharp;
+
+namespace PocketCsvReader.Parquet;
+
+/// <summary>
+/// Reads typed values from flat Parquet files and buffers the selected columns of one row group at a time.
+/// </summary>
+public sealed class ParquetDataReader : DbDataReader
+{
+    private readonly ParquetFileReader _file;
+    private readonly ColumnInfo[] _columns;
+    private readonly int _rowGroupCount;
+    private readonly bool _hasRows;
+    private Array[]? _values;
+    private int _nextRowGroup;
+    private int _rowIndex = -1;
+    private int _rowCount;
+    private bool _closed;
+
+    internal ParquetDataReader(ParquetFileReader file, IReadOnlyList<string>? columns)
+    {
+        _file = file;
+        try
+        {
+            var metadata = file.FileMetaData;
+            var schema = metadata.Schema;
+            _rowGroupCount = metadata.NumRowGroups;
+            _hasRows = metadata.NumRows > 0;
+
+            var fileOrdinals = new Dictionary<string, int>(StringComparer.Ordinal);
+            var fileNames = new string[schema.NumColumns];
+            for (var index = 0; index < schema.NumColumns; index++)
+            {
+                var descriptor = schema.Column(index);
+                using var path = descriptor.Path;
+                if (descriptor.MaxRepetitionLevel != 0 || path.ToDotVector().Length != 1)
+                    throw new NotSupportedException("The Parquet reader supports flat schemas only.");
+                if (!fileOrdinals.TryAdd(descriptor.Name, index))
+                    throw new NotSupportedException($"Duplicate Parquet column name '{descriptor.Name}'.");
+                fileNames[index] = descriptor.Name;
+            }
+
+            var selected = columns?.ToArray() ?? fileNames;
+            if (selected.Length == 0)
+                throw new ArgumentException("Select at least one column.", nameof(columns));
+
+            var selectedNames = new HashSet<string>(StringComparer.Ordinal);
+            _columns = new ColumnInfo[selected.Length];
+            for (var index = 0; index < selected.Length; index++)
+            {
+                var name = selected[index];
+                if (name is null || !fileOrdinals.TryGetValue(name, out var sourceOrdinal))
+                    throw new ArgumentException($"Unknown Parquet column '{name}'.", nameof(columns));
+                if (!selectedNames.Add(name))
+                    throw new ArgumentException($"Column '{name}' was selected more than once.", nameof(columns));
+
+                var descriptor = schema.Column(sourceOrdinal);
+                var (_, logicalType) = file.LogicalTypeFactory.GetSystemTypes(descriptor, null);
+                _columns[index] = new ColumnInfo(
+                    sourceOrdinal, name, Nullable.GetUnderlyingType(logicalType) ?? logicalType,
+                    descriptor.MaxDefinitionLevel != 0);
+            }
+        }
+        catch
+        {
+            file.Dispose();
+            throw;
+        }
+    }
+
+    public override int FieldCount => _columns.Length;
+
+    public override bool HasRows => !IsClosed && _hasRows;
+
+    public override bool IsClosed => _closed;
+
+    public override int Depth => 0;
+
+    public override int RecordsAffected => -1;
+
+    public override object this[int ordinal] => GetValue(ordinal);
+
+    public override object this[string name] => GetValue(GetOrdinal(name));
+
+    public override bool Read()
+    {
+        EnsureOpen();
+        if (_values is not null && _rowIndex + 1 < _rowCount)
+        {
+            _rowIndex++;
+            return true;
+        }
+
+        _values = null;
+        _rowIndex = -1;
+        while (_nextRowGroup < _rowGroupCount)
+        {
+            using var group = _file.RowGroup(_nextRowGroup);
+            var rowCount = checked((int)group.MetaData.NumRows);
+            if (rowCount == 0)
+            {
+                _nextRowGroup++;
+                continue;
+            }
+
+            var values = new Array[FieldCount];
+            var visitor = new ReadColumn(rowCount);
+            for (var ordinal = 0; ordinal < FieldCount; ordinal++)
+            {
+                using var reader = group.Column(_columns[ordinal].SourceOrdinal).LogicalReader();
+                values[ordinal] = reader.Apply(visitor);
+            }
+
+            _values = values;
+            _rowCount = rowCount;
+            _rowIndex = 0;
+            _nextRowGroup++;
+            return true;
+        }
+
+        return false;
+    }
+
+    public override bool NextResult()
+    {
+        EnsureOpen();
+        _values = null;
+        _rowIndex = -1;
+        _nextRowGroup = _rowGroupCount;
+        return false;
+    }
+
+    public override void Close()
+    {
+        if (IsClosed)
+            return;
+        _closed = true;
+        _values = null;
+        _file.Dispose();
+    }
+
+    public override string GetName(int ordinal) => GetColumn(ordinal).Name;
+
+    public override Type GetFieldType(int ordinal) => GetColumn(ordinal).FieldType;
+
+    public override string GetDataTypeName(int ordinal) => GetFieldType(ordinal).Name;
+
+    public override int GetOrdinal(string name)
+    {
+        ArgumentNullException.ThrowIfNull(name);
+        var ordinal = Array.FindIndex(_columns, column => column.Name == name);
+        return ordinal >= 0 ? ordinal : throw new IndexOutOfRangeException($"Unknown Parquet column '{name}'.");
+    }
+
+    public override DataTable GetSchemaTable()
+    {
+        EnsureOpen();
+        var schema = new DataTable("SchemaTable");
+        schema.Columns.Add(SchemaTableColumn.ColumnName, typeof(string));
+        schema.Columns.Add(SchemaTableColumn.ColumnOrdinal, typeof(int));
+        schema.Columns.Add(SchemaTableColumn.DataType, typeof(Type));
+        schema.Columns.Add(SchemaTableColumn.AllowDBNull, typeof(bool));
+        schema.Columns.Add(SchemaTableColumn.ColumnSize, typeof(int));
+        for (var ordinal = 0; ordinal < FieldCount; ordinal++)
+        {
+            var column = _columns[ordinal];
+            schema.Rows.Add(column.Name, ordinal, column.FieldType, column.AllowNull, -1);
+        }
+        return schema;
+    }
+
+    public override object GetValue(int ordinal)
+    {
+        GetColumn(ordinal);
+        EnsureOpen();
+        var values = _values ?? throw new InvalidOperationException("The reader is not positioned on a row.");
+        return values[ordinal].GetValue(_rowIndex) ?? DBNull.Value;
+    }
+
+    public override int GetValues(object[] values)
+    {
+        ArgumentNullException.ThrowIfNull(values);
+        var count = Math.Min(values.Length, FieldCount);
+        for (var ordinal = 0; ordinal < count; ordinal++)
+            values[ordinal] = GetValue(ordinal);
+        return count;
+    }
+
+    public override bool IsDBNull(int ordinal) => GetValue(ordinal) is DBNull;
+
+    public override bool GetBoolean(int ordinal) => GetFieldValue<bool>(ordinal);
+
+    public override byte GetByte(int ordinal) => GetFieldValue<byte>(ordinal);
+
+    public override char GetChar(int ordinal) => GetFieldValue<char>(ordinal);
+
+    public override DateTime GetDateTime(int ordinal) => GetFieldValue<DateTime>(ordinal);
+
+    public override decimal GetDecimal(int ordinal) => GetFieldValue<decimal>(ordinal);
+
+    public override double GetDouble(int ordinal) => GetFieldValue<double>(ordinal);
+
+    public override float GetFloat(int ordinal) => GetFieldValue<float>(ordinal);
+
+    public override Guid GetGuid(int ordinal) => GetFieldValue<Guid>(ordinal);
+
+    public override short GetInt16(int ordinal) => GetFieldValue<short>(ordinal);
+
+    public override int GetInt32(int ordinal) => GetFieldValue<int>(ordinal);
+
+    public override long GetInt64(int ordinal) => GetFieldValue<long>(ordinal);
+
+    public override string GetString(int ordinal) => GetFieldValue<string>(ordinal);
+
+    public override long GetBytes(int ordinal, long dataOffset, byte[]? buffer, int bufferOffset, int length)
+        => Copy(GetFieldValue<byte[]>(ordinal), dataOffset, buffer, bufferOffset, length);
+
+    public override long GetChars(int ordinal, long dataOffset, char[]? buffer, int bufferOffset, int length)
+        => Copy(GetString(ordinal).AsSpan(), dataOffset, buffer, bufferOffset, length);
+
+    public override IEnumerator GetEnumerator() => new DbEnumerator(this);
+
+    private static long Copy<T>(ReadOnlySpan<T> source, long dataOffset, T[]? buffer, int bufferOffset, int length)
+    {
+        if (buffer is null)
+            return source.Length;
+
+        ArgumentOutOfRangeException.ThrowIfNegative(dataOffset);
+        var destination = buffer.AsSpan(bufferOffset, length);
+        if (dataOffset >= source.Length)
+            return 0;
+        var count = Math.Min(source.Length - (int)dataOffset, destination.Length);
+        source.Slice((int)dataOffset, count).CopyTo(destination);
+        return count;
+    }
+
+    private ColumnInfo GetColumn(int ordinal)
+        => (uint)ordinal < (uint)FieldCount ? _columns[ordinal] : throw new IndexOutOfRangeException();
+
+    private void EnsureOpen() => ObjectDisposedException.ThrowIf(IsClosed, this);
+
+    private sealed record ColumnInfo(int SourceOrdinal, string Name, Type FieldType, bool AllowNull);
+
+    private sealed class ReadColumn(int rowCount) : ILogicalColumnReaderVisitor<Array>
+    {
+        public Array OnLogicalColumnReader<T>(LogicalColumnReader<T> reader) => reader.ReadAll(rowCount);
+    }
+}
