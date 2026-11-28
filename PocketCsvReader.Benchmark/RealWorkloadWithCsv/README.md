@@ -30,3 +30,22 @@ Measured on November 28, 2026 using BenchmarkDotNet 0.15.8, .NET 10.0.15, Window
 | Parquet, Snappy | 14.91 ms | 0.26 ms | 3.35M rows/s | 7.58 MiB | 362,961 bytes |
 
 Parquet delivered 1.54× the throughput and its input was 89% smaller. It also triggered about 359 Gen 2 collections per 1,000 passes, compared with zero for CSV during the measured run. The prototype buffers all selected columns for the current row group. Managed allocations measure allocation volume, with native allocations and peak memory outside the measurement. These timings cover reading and decoding from memory. Input generation, conversion, and disk I/O are outside the timed region.
+
+## Arrow output comparison
+
+This benchmark converts the original UTF-8 RealCsv fixture and its Snappy Parquet equivalent into Arrow. Both paths materialize all seven columns in seven batches with at most 8,192 rows each. CSV uses default parser settings with headers and a typed schema. Parquet uses native Arrow batches with pre-buffering disabled. Both produce the same logical values. The score uses Decimal128 in both outputs, with precision and scale 38,18 for CSV and 3,1 for Parquet.
+
+Setup verifies the schema field names, batch lengths, and every value. Each timed pass opens a memory stream, reads and disposes all batches, and returns the row count. Fixture conversion, value verification, downstream processing, and disk I/O are outside the timed region.
+
+```powershell
+dotnet run --project PocketCsvReader.Benchmark -c Release -f net10.0 -- --filter '*ParquetArrowRealCsvBenchmark*'
+```
+
+Measured on November 28, 2026 using BenchmarkDotNet 0.15.8, .NET 10.0.15, Windows 11 x64, and an Intel Core Ultra 9 275HX.
+
+| Reader | Mean per 50,000 rows | StdDev | Throughput | Managed allocations per pass |
+| --- | ---: | ---: | ---: | ---: |
+| Untuned UTF-8 CSV → Arrow | 63.202 ms | 0.687 ms | 0.79M rows/s | 25.60 MiB |
+| Snappy Parquet → Arrow | 5.495 ms | 0.094 ms | 9.10M rows/s | 446.5 KiB |
+
+Parquet delivered 11.50× the throughput for this conversion. Managed allocation figures exclude native Arrow buffers and do not measure peak memory. BenchmarkDotNet flagged the shortest CSV iteration (62 ms) as below its recommended 100 ms.

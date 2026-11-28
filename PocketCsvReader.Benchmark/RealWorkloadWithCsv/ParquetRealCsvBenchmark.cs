@@ -47,7 +47,7 @@ public class ParquetRealCsvBenchmark
             Consume(reader, DateOnly.FromDateTime(reader.GetFieldValue<Date>(6).DateTime));
     }
 
-    private static byte[] CreateParquet(RealWorkloadWithCsvBenchmark.Enrollment[] records)
+    internal static byte[] CreateParquet(RealWorkloadWithCsvBenchmark.Enrollment[] records)
     {
         using var stream = new MemoryStream();
         using var scoreType = LogicalType.Decimal(3, 1);
