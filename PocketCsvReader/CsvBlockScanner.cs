@@ -116,8 +116,8 @@ internal sealed class CsvBlockScanner<T> : IDisposable
                 break;
             }
 
-            if (!TryIndexBlock(input, block, remaining, ends, rows, ref index, out var opening, out var quotes)
-                || !TryAdvance(input, blockSize, ends, rows, ref index, opening, quotes, ref block, ref remaining))
+            if (!TryIndexBlock(input, block, remaining, ends, rows, ref index, out var opening)
+                || !TryAdvance(input, blockSize, ends, rows, ref index, opening, ref block, ref remaining))
             {
                 _fallbackRemaining = input.Length - index.RowStart;
                 break;
@@ -130,17 +130,17 @@ internal sealed class CsvBlockScanner<T> : IDisposable
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private bool TryIndexBlock(ReadOnlySpan<T> input, int block, uint remaining, int[] ends, int[] rows,
-        ref BatchIndex index, out int opening, out uint quotes)
+    private bool TryIndexBlock(ReadOnlySpan<T> input, int block, uint remaining, int[] ends, int[] rows, ref BatchIndex index, out int opening)
     {
-        LoadMasks(input, block, out var delimiters, out var terminators, out quotes);
+        LoadMasks(input, block, out var delimiters, out var terminators, out var quotes);
         quotes &= remaining;
         opening = -1;
         if (quotes != 0)
         {
             var bit = BitOperations.TrailingZeroCount(quotes);
             opening = block + bit;
-            quotes &= quotes - 1;
+            if (typeof(T) == typeof(byte))
+                index.QuotesAfterOpening = quotes & (quotes - 1);
             remaining &= (1u << bit) - 1;
         }
 
@@ -167,7 +167,7 @@ internal sealed class CsvBlockScanner<T> : IDisposable
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private bool TryAdvance(ReadOnlySpan<T> input, int blockSize, int[] ends, int[] rows,
-        ref BatchIndex index, int opening, uint quotes, ref int block, ref uint remaining)
+        ref BatchIndex index, int opening, ref int block, ref uint remaining)
     {
         if (opening < 0)
         {
@@ -177,8 +177,7 @@ internal sealed class CsvBlockScanner<T> : IDisposable
         }
 
         // The decoded-character scanner continues to use its scalar quote parser.
-        if (typeof(T) != typeof(byte)
-            || !TryIndexQuotedField(input, opening, block, block + blockSize, quotes, ends, rows, ref index, out var next))
+        if (typeof(T) != typeof(byte) || !TryIndexQuotedField(input, opening, ends, rows, ref index, out var next))
             return false;
 
         block = next & -blockSize;
@@ -186,15 +185,18 @@ internal sealed class CsvBlockScanner<T> : IDisposable
         return true;
     }
 
-    private bool TryIndexQuotedField(ReadOnlySpan<T> input, int opening, int block, int blockEnd, uint quotes,
-        int[] ends, int[] rows, ref BatchIndex index, out int next)
+    private bool TryIndexQuotedField(ReadOnlySpan<T> input, int opening, int[] ends, int[] rows,
+        ref BatchIndex index, out int next)
     {
         next = 0;
         var firstField = index.RowCount == 0 ? 0 : rows[index.RowCount - 1];
         var fieldStart = index.FieldCount == firstField ? index.RowStart
             : index.RowStart + (ends[index.FieldCount - 1] & CsvFieldOffset.OffsetMask) + 1;
         // Incomplete, malformed or ambiguous rows are reparsed from their start.
-        if (opening != fieldStart || !TryFindQuoteBoundary(input, block, blockEnd, quotes, out var end, out var flags))
+        var blockSize = _useVector256 ? Vector256<T>.Count : Vector128<T>.Count;
+        var block = opening & -blockSize;
+        if (opening != fieldStart
+            || !TryFindQuoteBoundary(input, block, block + blockSize, index.QuotesAfterOpening, out var end, out var flags))
             return false;
 
         ends[index.FieldCount++] = (end - index.RowStart) | flags;
@@ -253,8 +255,11 @@ internal sealed class CsvBlockScanner<T> : IDisposable
         public int RowStart;
         public int FieldCount;
         public int RowCount;
+        // Valid only when TryIndexBlock returns an opening quote for a byte field.
+        public uint QuotesAfterOpening;
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private void LoadMasks(ReadOnlySpan<T> input, int block, out uint delimiters, out uint terminators, out uint quotes)
     {
         ref var start = ref MemoryMarshal.GetReference(input);
