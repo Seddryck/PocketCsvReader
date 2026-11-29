@@ -9,14 +9,15 @@ namespace PocketCsvReader.Avro;
 public sealed class AvroReader : IArrowStreamSource
 {
     private const int DefaultBatchSize = 65_536;
+    private const int DataReaderBatchSize = 8_192;
 
     /// <summary>Opens an Avro file. Optional column names are case-sensitive and determine output order.</summary>
     public AvroDataReader ToDataReader(string filename, IReadOnlyList<string>? columns = null)
-        => new(ToArrowStream(filename), columns);
+        => new(ToArrowStream(filename, DataReaderBatchSize), columns);
 
     /// <summary>Opens an Avro stream. Optional column names are case-sensitive and determine output order.</summary>
     public AvroDataReader ToDataReader(Stream stream, IReadOnlyList<string>? columns = null, bool leaveOpen = false)
-        => new(ToArrowStream(stream, leaveOpen: leaveOpen), columns);
+        => new(ToArrowStream(stream, DataReaderBatchSize, leaveOpen), columns);
 
     /// <summary>Opens an Arrow stream over an Avro file with up to <paramref name="batchSize"/> rows per batch.</summary>
     /// <remarks>The caller owns the Arrow stream and its batches.</remarks>

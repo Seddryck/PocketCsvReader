@@ -238,6 +238,76 @@ public class AvroReaderTests
         Assert.That(() => new AvroReader().ToDataReader(new MemoryStream(file)), Throws.TypeOf<NotSupportedException>());
     }
 
+    [Test]
+    public void RepeatedStringsAndTypedDatesStayCorrectAcrossBatchesWithoutPerRowAllocation()
+    {
+        const int rowCount = 70_000;
+        const string json = """
+            {"type":"record","name":"event","fields":[
+                {"name":"text","type":["null","string"]},
+                {"name":"day","type":["null",{"type":"int","logicalType":"date"}]}
+            ]}
+            """;
+        var schema = (RecordSchema)global::Avro.Schema.Parse(json);
+        var expectedDay = new DateTime(1969, 12, 31);
+        var longText = new string('é', 129);
+        using var output = new MemoryStream();
+        using (var writer = DataFileWriter<GenericRecord>.OpenWriter(new GenericDatumWriter<GenericRecord>(schema),
+            output, leaveOpen: true))
+        {
+            var row = new GenericRecord(schema);
+            row.Add(0, null);
+            row.Add(1, null);
+            writer.Append(row);
+            row.Add(0, string.Empty);
+            row.Add(1, expectedDay);
+            writer.Append(row);
+            row.Add(0, longText);
+            writer.Append(row);
+            row.Add(0, "café");
+            for (int i = 0; i < rowCount; i++)
+                writer.Append(row);
+        }
+
+        byte[] file = output.ToArray();
+        var avro = new AvroReader();
+        using (var rows = avro.ToDataReader(new MemoryStream(file), ["day", "text"]))
+        {
+            Assert.That(rows.Read(), Is.True);
+            Assert.That(() => rows.GetDateTime(0), Throws.TypeOf<InvalidCastException>());
+            Assert.That(() => rows.GetString(1), Throws.TypeOf<InvalidCastException>());
+            Assert.That(rows.GetValue(1), Is.EqualTo(DBNull.Value));
+            Assert.That(rows.Read(), Is.True);
+            Assert.That(rows.GetString(1), Is.Empty);
+            Assert.That(rows.Read(), Is.True);
+            Assert.That(rows.GetString(1), Is.EqualTo(longText));
+        }
+
+        int Scan()
+        {
+            using var rows = avro.ToDataReader(new MemoryStream(file), ["day", "text"]);
+            rows.Read();
+            rows.Read();
+            rows.Read();
+            int count = 0;
+            while (rows.Read())
+            {
+                if (rows.GetDateTime(0) != expectedDay || rows.GetString(1) != "café" || (string)rows.GetValue(1) != "café")
+                    throw new InvalidOperationException("Avro field value changed.");
+                count++;
+            }
+
+            return count;
+        }
+
+        _ = Scan();
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        int count = Scan();
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        Assert.That(count, Is.EqualTo(rowCount));
+        Assert.That(allocated, Is.LessThan(600 * 1024), "The budget allows the bounded string pool and batch wrappers.");
+    }
+
     private static byte[] CreateFile(int rows, string codec = "null")
     {
         var schema = (RecordSchema)global::Avro.Schema.Parse(SchemaJson);

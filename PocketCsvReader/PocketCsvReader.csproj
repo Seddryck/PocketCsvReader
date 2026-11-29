@@ -9,6 +9,7 @@
   <ItemGroup>
     <InternalsVisibleTo Include="PocketCsvReader.Chrononuensis" />
     <InternalsVisibleTo Include="PocketCsvReader.Arrow" />
+    <InternalsVisibleTo Include="PocketCsvReader.Avro" />
     <InternalsVisibleTo Include="PocketCsvReader.Benchmark" />
     <InternalsVisibleTo Include="PocketCsvReader.NetTopologySuite" />
   </ItemGroup>

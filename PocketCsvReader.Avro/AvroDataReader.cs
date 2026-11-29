@@ -14,6 +14,7 @@ public sealed class AvroDataReader : DbDataReader
     private readonly IArrowArrayStream _stream;
     private readonly Column[] _columns;
     private RecordBatch? _batch;
+    private Utf8StringPool? _strings;
     private int _row = -1;
     private bool? _hasRows;
     private bool _done;
@@ -80,6 +81,7 @@ public sealed class AvroDataReader : DbDataReader
         if (_closed)
             return;
         _closed = true;
+        _strings = null;
         try
         {
             ClearBatch();
@@ -127,6 +129,8 @@ public sealed class AvroDataReader : DbDataReader
     public override object GetValue(int ordinal)
     {
         var array = GetArray(ordinal);
+        if (array is StringArray strings)
+            return (object?)GetStringValue(strings, ordinal) ?? DBNull.Value;
         if (array.IsNull(_row))
             return DBNull.Value;
 
@@ -137,7 +141,6 @@ public sealed class AvroDataReader : DbDataReader
             Int64Array values => values.GetValue(_row)!.Value,
             FloatArray values => values.GetValue(_row)!.Value,
             DoubleArray values => values.GetValue(_row)!.Value,
-            StringArray values => values.GetString(_row),
             DictionaryArray values => GetEnum(values),
             Date32Array values => values.GetDateTime(_row)!.Value,
             Date64Array values => values.GetDateTime(_row)!.Value,
@@ -177,12 +180,18 @@ public sealed class AvroDataReader : DbDataReader
     public override string GetString(int ordinal)
         => GetArray(ordinal) switch
         {
-            StringArray values => values.GetString(_row) ?? throw new InvalidCastException("The current Avro value is null."),
+            StringArray values => GetStringValue(values, ordinal) ?? throw new InvalidCastException("The current Avro value is null."),
             DictionaryArray values when !values.IsNull(_row) => GetEnum(values),
             _ => throw new InvalidCastException(),
         };
 
-    public override DateTime GetDateTime(int ordinal) => (DateTime)GetValue(ordinal);
+    public override DateTime GetDateTime(int ordinal)
+        => GetArray(ordinal) switch
+        {
+            Date32Array values => Required(values.GetDateTime(_row)),
+            Date64Array values => Required(values.GetDateTime(_row)),
+            _ => throw new InvalidCastException(),
+        };
 
     public override byte GetByte(int ordinal) => (byte)GetValue(ordinal);
 
@@ -249,6 +258,17 @@ public sealed class AvroDataReader : DbDataReader
             BinaryType or FixedSizeBinaryType { TypeId: ArrowTypeId.FixedSizedBinary } => typeof(byte[]),
             _ => throw new NotSupportedException($"Avro column '{field.Name}' has Arrow type '{field.DataType.Name}'. Select flat scalar columns for ToDataReader."),
         };
+
+    private string? GetStringValue(StringArray values, int ordinal)
+    {
+        var bytes = values.GetBytes(_row, out var isNull);
+        if (isNull)
+            return null;
+        if (bytes.IsEmpty)
+            return string.Empty;
+
+        return (_strings ??= new Utf8StringPool()).GetString(ordinal, bytes);
+    }
 
     private string GetEnum(DictionaryArray values)
         => ((StringArray)values.Dictionary).GetString(((Int32Array)values.Indices).GetValue(_row)!.Value);
