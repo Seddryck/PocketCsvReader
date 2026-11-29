@@ -116,8 +116,8 @@ internal sealed class CsvBlockScanner<T> : IDisposable
                 break;
             }
 
-            if (!TryIndexBlock(input, block, remaining, ends, rows, ref index, out var opening)
-                || !TryAdvance(input, blockSize, ends, rows, ref index, opening, ref block, ref remaining))
+            if (!TryIndexBlock(input, block, remaining, ends, rows, ref index, out var opening, out var quotes)
+                || !TryAdvance(input, blockSize, ends, rows, ref index, opening, quotes, ref block, ref remaining))
             {
                 _fallbackRemaining = input.Length - index.RowStart;
                 break;
@@ -130,15 +130,17 @@ internal sealed class CsvBlockScanner<T> : IDisposable
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private bool TryIndexBlock(ReadOnlySpan<T> input, int block, uint remaining, int[] ends, int[] rows, ref BatchIndex index, out int opening)
+    private bool TryIndexBlock(ReadOnlySpan<T> input, int block, uint remaining, int[] ends, int[] rows,
+        ref BatchIndex index, out int opening, out uint quotes)
     {
-        LoadMasks(input, block, out var delimiters, out var terminators, out var quotes);
+        LoadMasks(input, block, out var delimiters, out var terminators, out quotes);
         quotes &= remaining;
         opening = -1;
         if (quotes != 0)
         {
             var bit = BitOperations.TrailingZeroCount(quotes);
             opening = block + bit;
+            quotes &= quotes - 1;
             remaining &= (1u << bit) - 1;
         }
 
@@ -165,7 +167,7 @@ internal sealed class CsvBlockScanner<T> : IDisposable
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private bool TryAdvance(ReadOnlySpan<T> input, int blockSize, int[] ends, int[] rows,
-        ref BatchIndex index, int opening, ref int block, ref uint remaining)
+        ref BatchIndex index, int opening, uint quotes, ref int block, ref uint remaining)
     {
         if (opening < 0)
         {
@@ -175,7 +177,8 @@ internal sealed class CsvBlockScanner<T> : IDisposable
         }
 
         // The decoded-character scanner continues to use its scalar quote parser.
-        if (typeof(T) != typeof(byte) || !TryIndexQuotedField(input, opening, ends, rows, ref index, out var next))
+        if (typeof(T) != typeof(byte)
+            || !TryIndexQuotedField(input, opening, block, block + blockSize, quotes, ends, rows, ref index, out var next))
             return false;
 
         block = next & -blockSize;
@@ -183,15 +186,15 @@ internal sealed class CsvBlockScanner<T> : IDisposable
         return true;
     }
 
-    private bool TryIndexQuotedField(ReadOnlySpan<T> input, int opening, int[] ends, int[] rows,
-        ref BatchIndex index, out int next)
+    private bool TryIndexQuotedField(ReadOnlySpan<T> input, int opening, int block, int blockEnd, uint quotes,
+        int[] ends, int[] rows, ref BatchIndex index, out int next)
     {
         next = 0;
         var firstField = index.RowCount == 0 ? 0 : rows[index.RowCount - 1];
         var fieldStart = index.FieldCount == firstField ? index.RowStart
             : index.RowStart + (ends[index.FieldCount - 1] & CsvFieldOffset.OffsetMask) + 1;
         // Incomplete, malformed or ambiguous rows are reparsed from their start.
-        if (opening != fieldStart || !TryFindQuoteBoundary(input, opening, out var end, out var flags))
+        if (opening != fieldStart || !TryFindQuoteBoundary(input, block, blockEnd, quotes, out var end, out var flags))
             return false;
 
         ends[index.FieldCount++] = (end - index.RowStart) | flags;
@@ -205,18 +208,27 @@ internal sealed class CsvBlockScanner<T> : IDisposable
         return true;
     }
 
-    private bool TryFindQuoteBoundary(ReadOnlySpan<T> input, int opening, out int end, out int flags)
+    private bool TryFindQuoteBoundary(ReadOnlySpan<T> input, int block, int blockEnd, uint quotes, out int end, out int flags)
     {
         flags = CsvFieldOffset.Quoted;
-        end = opening + 1;
-        while (end < input.Length)
+        end = blockEnd;
+        while (quotes != 0 || end < input.Length)
         {
-            // Ignore delimiters and newlines inside the quoted field.
-            var quote = input[end..].IndexOf(_quote);
-            if (quote < 0)
-                break;
-
-            end += quote + 1;
+            if (quotes != 0)
+            {
+                end = block + BitOperations.TrailingZeroCount(quotes) + 1;
+                quotes &= quotes - 1;
+            }
+            else
+            {
+                // The mask accounts for every quote before blockEnd. Search
+                // only the remaining input, which may contain a long field.
+                end = Math.Max(end, blockEnd);
+                var quote = input[end..].IndexOf(_quote);
+                if (quote < 0)
+                    break;
+                end += quote + 1;
+            }
             if (end == input.Length)
                 break;
 
@@ -225,6 +237,8 @@ internal sealed class CsvBlockScanner<T> : IDisposable
                 return following == _delimiter || (following == _terminator && HasRecordTerminator(input, end));
 
             flags |= CsvFieldOffset.Escaped;
+            if (end < blockEnd)
+                quotes &= quotes - 1;
             end++;
         }
 

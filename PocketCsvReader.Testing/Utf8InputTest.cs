@@ -787,6 +787,66 @@ public class Utf8InputTest
         Assert.That(position, Is.EqualTo(Encoding.UTF8.GetByteCount(rows)));
     }
 
+    [TestCase("\n", false)]
+    [TestCase("\r\n", true)]
+    public async Task QuoteMaskMatchesGeneralParserAtVectorAndRefillEdges(string newline, bool asynchronous)
+    {
+        const int bufferSize = 1024;
+        var dialect = new DialectDescriptor(Header: false, LineTerminator: newline);
+        foreach (int boundary in new[] { 16, 32, bufferSize })
+        {
+            for (int offset = -2; offset <= 1; offset++)
+            {
+                // Place the opening quote, first escaped quote, or closing quote
+                // at the same lane while leaving the other events nearby.
+                foreach (var (prefixLength, field) in new (int, string)[]
+                {
+                    (boundary + offset - 1, "\"a\"\"b\""),
+                    (boundary + offset - 3, "\"a\"\"\"\"b\""),
+                    (boundary + offset - 7, "\"a\"\"bc\""),
+                })
+                {
+                    string text = new string('p', prefixLength) + "," + field + newline
+                        + "\"after," + newline + "refill\",tail" + newline + "\"last\"\"field\"";
+                    var bytes = Encoding.UTF8.GetBytes(text);
+                    using var expected = new Utf8RecordSource(new MemoryStream(bytes), Profile(CsvInputMode.Utf8Bytes, dialect, 7));
+                    using var actual = new Utf8RecordSource(new MemoryStream(bytes), Profile(CsvInputMode.Utf8Bytes, dialect, bufferSize));
+                    while (true)
+                    {
+                        var slow = await ReadCurrent(expected);
+                        var fast = await ReadCurrent(actual);
+                        Assert.That(fast.IsEndOfFile, Is.EqualTo(slow.IsEndOfFile), text);
+                        Assert.That(fast.State, Is.EqualTo(slow.State), text);
+                        Assert.That(fast.Record.Fields, Is.EqualTo(slow.Record.Fields), text);
+                        for (int i = 0; i < fast.Record.FieldCount; i++)
+                            Assert.That(fast.Record.Slice(i).ToString(), Is.EqualTo(slow.Record.Slice(i).ToString()), text);
+                        if (slow.IsEndOfFile)
+                            break;
+                    }
+                }
+            }
+        }
+
+        ValueTask<CurrentRecordResult> ReadCurrent(ICurrentRecordSource source) => asynchronous
+            ? source.ReadCurrentAsync(CancellationToken.None) : ValueTask.FromResult(source.ReadCurrent());
+    }
+
+    [Test]
+    public void BatchScannerUsesQuoteMaskInFinalFullBlock()
+    {
+        var dialect = new DialectDescriptor(Header: false, LineTerminator: "\n");
+        using var scanner = CsvBlockScanner<byte>.Create(dialect, 1024);
+        if (scanner is null) Assert.Ignore("SIMD is unavailable.");
+        var suffix = ",\"a\"\"b\"" + "\n";
+        byte[] bytes = Encoding.UTF8.GetBytes(new string('p', 32 - suffix.Length) + suffix);
+
+        Assert.That(scanner!.TryRead(bytes, 0, out var row), Is.True);
+        Assert.That(row.Length, Is.EqualTo(bytes.Length));
+        Assert.That(row.FieldCount, Is.EqualTo(2));
+        Assert.That(row.Ends[row.FirstField + 1] & (CsvFieldOffset.Quoted | CsvFieldOffset.Escaped),
+            Is.EqualTo(CsvFieldOffset.Quoted | CsvFieldOffset.Escaped));
+    }
+
     private sealed class BufferRecordingStream(byte[] data) : MemoryStream(data)
     {
         public byte[]? InputBuffer { get; private set; }
