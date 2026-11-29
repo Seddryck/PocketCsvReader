@@ -304,6 +304,9 @@ jobs:
           - name: PocketCsvReader.Arrow.NetCdf
             artifact: arrow-netcdf
             project: PocketCsvReader.Arrow.NetCdf/PocketCsvReader.Arrow.NetCdf.csproj
+          - name: PocketCsvReader.Parquet
+            artifact: parquet
+            project: PocketCsvReader.Parquet/PocketCsvReader.Parquet.csproj
           - name: PocketCsvReader.FixedWidth
             artifact: fixed-width
             project: PocketCsvReader.FixedWidth/PocketCsvReader.FixedWidth.csproj

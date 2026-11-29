@@ -19,6 +19,7 @@ $packageIds = @(
     'PocketCsvReader.Arrow',
     'PocketCsvReader.Arrow.ColumnarJson',
     'PocketCsvReader.Arrow.NetCdf',
+    'PocketCsvReader.Parquet',
     'PocketCsvReader.FixedWidth',
     'PocketCsvReader.Markdown',
     'PocketCsvReader.KeyValue',
