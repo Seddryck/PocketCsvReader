@@ -1,4 +1,3 @@
-using Apache.Arrow;
 using Apache.Arrow.Ipc;
 using Apache.Arrow.Types;
 using PocketCsvReader.Arrow;
@@ -19,7 +18,7 @@ if (columns.Any(column => column.Length != 2 || string.IsNullOrWhiteSpace(column
     return 2;
 }
 
-var fields = new List<Field>();
+var columnNames = columns.Select(column => column[0]).ToArray();
 var csv = new CsvReaderBuilder()
     .WithDialect(dialect => dialect.WithDelimiter(',').WithHeader()
         .WithLineTerminator(args[2] == "lf" ? "\n" : "\r\n"))
@@ -28,55 +27,72 @@ var csv = new CsvReaderBuilder()
         var named = schema.Named();
         foreach (var column in columns)
         {
-            var name = column[0];
-            IArrowType type;
             switch (column[1])
             {
                 case "string":
-                    named.WithField<string>(name);
-                    type = StringType.Default;
+                    named.WithField<string>(column[0]);
                     break;
                 case "int64":
-                    named.WithField<long>(name);
-                    type = Int64Type.Default;
+                    named.WithField<long>(column[0]);
                     break;
                 default:
-                    named.WithNumberField<decimal>(name);
-                    type = new Decimal128Type(38, 18);
+                    named.WithNumberField<decimal>(column[0]);
                     break;
             }
-
-            fields.Add(new Field(name, type, nullable: true));
         }
 
         return named;
     })
-    .WithProjection(columns.Select(column => column[0]).ToArray())
+    .WithProjection(columnNames)
     .Build();
 
 var output = new FileStream(args[0], FileMode.CreateNew);
 try
 {
-    using (output)
-    using (var writer = new ArrowFileWriter(output, new Schema(fields, null)))
+    await using (output)
     {
-        writer.WriteStart();
-        foreach (var batch in csv.ToArrowBatches(args[3..]))
+        ArrowFileWriter? writer = null;
+        ArrowTypeId[] outputTypes = [];
+        try
         {
-            using (batch)
+            foreach (var filename in args[3..])
             {
-                var parsedFields = batch.Batch.Schema.FieldsList;
-                if (parsedFields.Count != fields.Count || !parsedFields.Zip(fields).All(pair =>
-                    pair.First.Name == pair.Second.Name && pair.First.DataType.TypeId == pair.Second.DataType.TypeId))
+                await using var input = File.OpenRead(filename);
+                if (input.Length == 0)
+                    continue;
+
+                using var arrow = await csv.ToArrowStreamAsync(input);
+                var fields = arrow.Schema.FieldsList;
+                if (!fields.Select(field => field.Name).SequenceEqual(columnNames))
+                    throw new InvalidDataException($"The parsed columns in '{filename}' do not match the requested schema.");
+
+                if (writer is null)
                 {
-                    throw new InvalidDataException("The parsed columns do not match the requested Arrow schema.");
+                    outputTypes = fields.Select(field => field.DataType.TypeId).ToArray();
+                    writer = new ArrowFileWriter(output, arrow.Schema);
+                    await writer.WriteStartAsync();
+                }
+                else if (!fields.Select(field => field.DataType.TypeId).SequenceEqual(outputTypes))
+                {
+                    throw new InvalidDataException($"The parsed column types in '{filename}' do not match the output schema.");
                 }
 
-                writer.WriteRecordBatch(batch.Batch);
+                while (await arrow.ReadNextRecordBatchAsync() is { } batch)
+                {
+                    using (batch)
+                        await writer.WriteRecordBatchAsync(batch);
+                }
             }
-        }
 
-        writer.WriteEnd();
+            if (writer is null)
+                throw new InvalidDataException("At least one input file must have a CSV header.");
+
+            await writer.WriteEndAsync();
+        }
+        finally
+        {
+            writer?.Dispose();
+        }
     }
 }
 catch

@@ -1,6 +1,6 @@
 # Query PocketCsvReader CSV data with Apache DataFusion
 
-This standalone prototype parses CSV with PocketCsvReader, writes typed Arrow record batches to Arrow IPC files, and registers those files as SQL tables in Apache DataFusion. The sample combines two sales files into one table and joins it to a customer table.
+This standalone prototype opens each CSV with PocketCsvReader's shared `ToArrowStreamAsync` extension. The exporter reads the schema from the Arrow stream, writes its batches to an Arrow IPC file, and DataFusion registers that file as a SQL table. The sample combines two sales files into one table and joins it to a customer table.
 
 ## Run the example
 
@@ -20,6 +20,8 @@ uv run --python 3.12 --with datafusion==55.0.0 python query.py sales-by-customer
 ## Query your own files
 
 Pass the exporter an output filename ending in `.arrow`, a comma-separated list of `header:type` entries, a line ending (`lf` or `crlf`), and one or more comma-delimited CSV files with headers. Supported types are `string`, `int64`, and `decimal`. Files in a table use the same named schema and line ending. Columns can appear in different orders. The exporter creates a new output file, so choose a fresh filename when exporting again.
+
+A header-only CSV produces an empty table with the configured column types. Empty files can be included as long as at least one file has a header.
 
 Pass the query script a file containing one SQL statement and one `table_name=path.arrow` argument per table. Use lowercase SQL identifiers for the table names. The script displays the first 20 result rows.
 
