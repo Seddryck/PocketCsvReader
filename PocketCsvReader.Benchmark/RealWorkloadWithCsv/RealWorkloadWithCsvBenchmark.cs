@@ -65,24 +65,8 @@ public class RealWorkloadWithCsvBenchmark
     [GlobalSetup]
     public void Setup()
     {
-        var csv = new StringBuilder("University,FirstName,LastName,Quarter,Score,Credits,RegistrationDate\r\n");
-
-        foreach (var record in GenerateRecords())
-        {
-            var university = record.University.AsSpan().IndexOfAny(',', '"') >= 0
-                ? "\"" + record.University.Replace("\"", "\"\"") + "\""
-                : record.University;
-            csv.Append(Culture,
-                $"{university},{record.FirstName},{record.LastName},{record.Quarter},{record.Score:F1},{record.Credits},{record.RegistrationDate.ToString(DateFormat, Culture)}\r\n");
-        }
-
         var isUtf16 = Scenario == CsvScenario.Utf16;
-        var encoding = isUtf16 ? Encoding.Unicode : new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
-        var csvText = csv.ToString();
-        var preamble = encoding.Preamble;
-        _csv = new byte[preamble.Length + encoding.GetByteCount(csvText)];
-        preamble.CopyTo(_csv);
-        encoding.GetBytes(csvText, _csv.AsSpan(preamble.Length));
+        _csv = CreateCsv(GenerateRecords(), isUtf16);
         var parsers = ReadsYearQuarter ? new RuntimeParsersDescriptorBuilder().UseChrononuensis(Culture).Build() : null;
         _profile = new(new(Header: true), parsers: parsers)
         {
@@ -236,6 +220,28 @@ public class RealWorkloadWithCsvBenchmark
         VerifyRecordCount(recordsRead);
     }
 
+    internal static byte[] CreateCsv(IEnumerable<Enrollment> records, bool isUtf16)
+    {
+        var csv = new StringBuilder("University,FirstName,LastName,Quarter,Score,Credits,RegistrationDate\r\n");
+
+        foreach (var record in records)
+        {
+            var university = record.University.AsSpan().IndexOfAny(',', '"') >= 0
+                ? "\"" + record.University.Replace("\"", "\"\"") + "\""
+                : record.University;
+            csv.Append(Culture,
+                $"{university},{record.FirstName},{record.LastName},{record.Quarter},{record.Score:F1},{record.Credits},{record.RegistrationDate.ToString(DateFormat, Culture)}\r\n");
+        }
+
+        var encoding = isUtf16 ? Encoding.Unicode : new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
+        var csvText = csv.ToString();
+        var preamble = encoding.Preamble;
+        var bytes = new byte[preamble.Length + encoding.GetByteCount(csvText)];
+        preamble.CopyTo(bytes);
+        encoding.GetBytes(csvText, bytes.AsSpan(preamble.Length));
+        return bytes;
+    }
+
     private static (string FirstName, string LastName)[] CreateNames()
     {
         var faker = new Faker { Random = new Randomizer(42) };
@@ -266,7 +272,7 @@ public class RealWorkloadWithCsvBenchmark
         return indices;
     }
 
-    private IEnumerable<Enrollment> GenerateRecords()
+    internal IEnumerable<Enrollment> GenerateRecords()
     {
         // The seed keeps this synthetic benchmark fixture reproducible.
 #pragma warning disable S2245
@@ -387,7 +393,7 @@ public class RealWorkloadWithCsvBenchmark
         Utf8WithYearQuarter,
     }
 
-    private sealed class Enrollment
+    internal sealed class Enrollment
     {
         public string University { get; set; } = string.Empty;
         public string FirstName { get; set; } = string.Empty;
