@@ -1,6 +1,7 @@
 using System.Data;
 using System.Runtime.CompilerServices;
 using Apache.Arrow;
+using Apache.Arrow.Ipc;
 using Apache.Arrow.Types;
 
 namespace PocketCsvReader.Arrow;
@@ -11,6 +12,70 @@ namespace PocketCsvReader.Arrow;
 /// </summary>
 public static class ArrowReaderExtensions
 {
+    /// <summary>Opens a file as an Apache Arrow stream with its schema available immediately.</summary>
+    /// <remarks>Disposing the Arrow stream releases the data reader. The caller owns each returned batch.</remarks>
+    public static IArrowArrayStream ToArrowStream<TProfile, TDataReader>(
+        this FlatFileReader<TProfile, TDataReader> source,
+        string filename,
+        int batchSize = 65_536)
+        where TProfile : IProfile
+        where TDataReader : IDataReader
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        ArgumentException.ThrowIfNullOrWhiteSpace(filename);
+        ValidateBatchSize(batchSize);
+        return FlatFileArrowStream.Open(source.ToDataReader(filename), batchSize);
+    }
+
+    /// <summary>Opens an input stream as an Apache Arrow stream with its schema available immediately.</summary>
+    /// <remarks>Disposing the Arrow stream follows the data reader's input-ownership behavior. The caller owns each returned batch.</remarks>
+    public static IArrowArrayStream ToArrowStream<TProfile, TDataReader>(
+        this FlatFileReader<TProfile, TDataReader> source,
+        Stream stream,
+        int batchSize = 65_536)
+        where TProfile : IProfile
+        where TDataReader : IDataReader
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(stream);
+        ValidateBatchSize(batchSize);
+        return FlatFileArrowStream.Open(source.ToDataReader(stream), batchSize);
+    }
+
+    /// <summary>Asynchronously opens a file as an Apache Arrow stream with its schema available on return.</summary>
+    /// <remarks>Disposing the Arrow stream releases the data reader. The caller owns each returned batch.</remarks>
+    public static ValueTask<IArrowArrayStream> ToArrowStreamAsync<TProfile, TDataReader>(
+        this FlatFileReader<TProfile, TDataReader> source,
+        string filename,
+        int batchSize = 65_536,
+        CancellationToken cancellationToken = default)
+        where TProfile : IProfile
+        where TDataReader : IDataReader
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        ArgumentException.ThrowIfNullOrWhiteSpace(filename);
+        ValidateBatchSize(batchSize);
+        cancellationToken.ThrowIfCancellationRequested();
+        return FlatFileArrowStream.OpenAsync(source.ToDataReader(filename), batchSize, cancellationToken);
+    }
+
+    /// <summary>Asynchronously opens an input stream as an Apache Arrow stream with its schema available on return.</summary>
+    /// <remarks>Disposing the Arrow stream follows the data reader's input-ownership behavior. The caller owns each returned batch.</remarks>
+    public static ValueTask<IArrowArrayStream> ToArrowStreamAsync<TProfile, TDataReader>(
+        this FlatFileReader<TProfile, TDataReader> source,
+        Stream stream,
+        int batchSize = 65_536,
+        CancellationToken cancellationToken = default)
+        where TProfile : IProfile
+        where TDataReader : IDataReader
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(stream);
+        ValidateBatchSize(batchSize);
+        cancellationToken.ThrowIfCancellationRequested();
+        return FlatFileArrowStream.OpenAsync(source.ToDataReader(stream), batchSize, cancellationToken);
+    }
+
     /// <summary>Streams a file as Apache Arrow record batches.</summary>
     /// <remarks>
     /// The returned batches own their Arrow buffers. The caller must dispose each batch.
@@ -160,7 +225,7 @@ public static class ArrowReaderExtensions
 internal sealed class ArrowBatchLayout
 {
     private IReadOnlyList<ArrowColumnDefinition> Columns { get; }
-    private Schema Schema { get; }
+    public Schema Schema { get; }
 
     private ArrowBatchLayout(IReadOnlyList<ArrowColumnDefinition> columns)
     {
@@ -168,10 +233,12 @@ internal sealed class ArrowBatchLayout
         Schema = new Schema(columns.Select(column => column.Field), null);
     }
 
-    public static ArrowBatchLayout Create(IDataRecord record)
+    public static ArrowBatchLayout Create(IDataRecord record) => Create(record, record.FieldCount);
+
+    public static ArrowBatchLayout Create(IDataRecord record, int fieldCount)
     {
         var utf8 = record as IUtf8DataRecord;
-        var columns = Enumerable.Range(0, record.FieldCount)
+        var columns = Enumerable.Range(0, fieldCount)
             .Select(index => ArrowColumnDefinition.Create(record.GetName(index), record.GetFieldType(index), index, utf8))
             .ToArray();
         return new ArrowBatchLayout(columns);

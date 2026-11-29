@@ -55,6 +55,26 @@ The APIs are extensions on the shared flat-file reader abstraction, so the same 
 
 Each `RecordBatch` owns Arrow buffers and must be disposed by the consumer. Enumeration disposes the PocketCsvReader data reader. Stream overloads follow that reader's ownership behavior and therefore dispose the supplied stream when enumeration ends, fails, or is cancelled.
 
+## Read the schema before requesting a batch
+
+`ToArrowStream` and `ToArrowStreamAsync` accept a filename or an input stream and return an Apache Arrow `IArrowArrayStream`. The adapter can read the first data row during opening to determine the output schema and retains it for the first batch. A header-only CSV with a configured schema exposes its typed columns and returns no batches.
+
+```csharp
+using var arrow = await csv.ToArrowStreamAsync(
+    "sales.csv", batchSize: 32_768, cancellationToken: cancellationToken);
+
+foreach (var field in arrow.Schema.FieldsList)
+    Console.WriteLine(field.Name);
+
+while (await arrow.ReadNextRecordBatchAsync(cancellationToken) is { } batch)
+{
+    using (batch)
+        await ConsumeAsync(batch, cancellationToken);
+}
+```
+
+Disposing the Arrow stream releases the data reader, including when you stop before the end of the input. The caller owns each returned batch.
+
 ## Batches from multiple CSV inputs
 
 Pass filenames, streams, or lazy stream factories to the multi-input `ToArrowBatches` or `ToArrowBatchesAsync` overloads. These overloads use the [CSV reader's batch configuration](../batch-reading/) and yield `CsvArrowBatch` instances. Dispose each instance after consuming its `Batch`. Its `Sources` collection contains the source input and record number for every Arrow row, with parser positions when tracking is enabled.
