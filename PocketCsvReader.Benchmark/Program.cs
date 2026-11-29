@@ -12,6 +12,7 @@ public class Program
 {
     private static readonly Dictionary<string, Action> MatrixCommands = new(StringComparer.Ordinal)
     {
+        ["--csv-arrow-worker-matrix"] = CsvArrowWorkerBenchmark.Run,
         ["--parallel-csv-batch-matrix"] = ParallelCsvBatchBenchmark.Run,
         ["--parallel-csv-batch-uneven"] = ParallelCsvBatchBenchmark.RunUneven,
         ["--parallel-csv-batch-skew"] = ParallelCsvBatchBenchmark.RunOrderedSkew,
