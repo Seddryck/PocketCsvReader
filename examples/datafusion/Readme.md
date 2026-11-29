@@ -1,15 +1,13 @@
 # Query PocketCsvReader CSV data with Apache DataFusion
 
-This standalone prototype opens each CSV with PocketCsvReader's shared `ToArrowStreamAsync` extension. The exporter reads the schema from the Arrow stream, writes its batches to an Arrow IPC file, and DataFusion registers that file as a SQL table. The sample combines two sales files into one table and joins it to a customer table.
+This standalone .NET example registers CSV inputs with DataFusion's `StreamingTableProvider`. Each scan gets its own `IArrowArrayStream`, which opens the CSV files on demand through PocketCsvReader's `ToArrowStreamAsync`. DataFusion pulls Arrow batches across the Arrow C Data Interface. There are no intermediate IPC files.
 
 ## Run the example
 
-Use the .NET 10 SDK and Python 3.12 with [uv](https://docs.astral.sh/uv/). Run these commands from this directory in a fresh checkout.
+Use the .NET 10 SDK. From this directory, run the command below to join two sales files with a customer table.
 
 ```shell
-dotnet run --project CsvToArrow.csproj -- sales.arrow "customer_id:int64,amount:decimal" lf sales-east.csv sales-west.csv
-dotnet run --project CsvToArrow.csproj -- customers.arrow "customer_id:int64,customer_name:string,country:string" lf customers.csv
-uv run --python 3.12 --with datafusion==55.0.0 python query.py sales-by-customer.sql sales=sales.arrow customers=customers.arrow
+dotnet run --project PocketCsvDataFusion.csproj -- sales-by-customer.sql --table sales "customer_id:int64,amount:decimal" lf sales-east.csv sales-west.csv --table customers "customer_id:int64,customer_name:string,country:string" lf customers.csv
 ```
 
 | customer_name | orders | total_amount |
@@ -17,14 +15,10 @@ uv run --python 3.12 --with datafusion==55.0.0 python query.py sales-by-customer
 | Northwind | 1 | 99.00 |
 | Ada, Inc. | 3 | 40.00 |
 
+The project restores the DataFusion C# binding and its native runtime package for the SDK's platform. See the [binding's native package list](https://packages.nuget.org/packages/Apache.DataFusion/0.2.1#readme-body-tab) for supported platforms.
+
 ## Query your own files
 
-Pass the exporter an output filename ending in `.arrow`, a comma-separated list of `header:type` entries, a line ending (`lf` or `crlf`), and one or more comma-delimited CSV files with headers. Supported types are `string`, `int64`, and `decimal`. Files in a table use the same named schema and line ending. Columns can appear in different orders. The exporter creates a new output file, so choose a fresh filename when exporting again.
+Pass a UTF-8 SQL file followed by one or more `--table <name> <header:type,...> <lf|crlf> <input.csv> [input.csv ...]` groups. Use lowercase SQL identifiers for table names. Inputs are comma-delimited and use headers. Supported types are `string`, `int64`, and `decimal`. Files in a table share the named schema and line ending. Columns can appear in different orders. Header-only and zero-byte files contribute zero rows. The command displays up to 20 result rows.
 
-A header-only CSV produces an empty table with the configured column types. Empty files can be included as long as at least one file has a header.
-
-Pass the query script a file containing one SQL statement and one `table_name=path.arrow` argument per table. Use lowercase SQL identifiers for the table names. The script displays the first 20 result rows.
-
-CSV parsing runs before SQL execution and writes an intermediate file per table. Filters and projections in SQL operate on Arrow data. Delete the generated `.arrow` files when finished.
-
-See the [Apache DataFusion Python API](https://datafusion.apache.org/python/autoapi/datafusion/context/index.html#datafusion.context.SessionContext.register_arrow) and [Apache Arrow .NET writer API](https://arrow.apache.org/dotnet/current/api/Apache.Arrow.Ipc.ArrowFileWriter.html).
+DataFusion applies SQL filters and projections after receiving the Arrow batches. PocketCsvReader reads the configured columns in batches of up to 4,096 rows.
