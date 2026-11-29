@@ -17,6 +17,7 @@
           CopyToPublishDirectory="PreserveNewest" Pack="true" PackagePath="runtimes/win-x64/native/" />
     <None Include="$(AvroNativeNotices)" Pack="true" PackagePath="licenses/" />
     <AvroNativeSource Include="$(AvroNativeDirectory)/Cargo.toml;$(AvroNativeDirectory)/Cargo.lock;$(AvroNativeDirectory)/rust-toolchain.toml;$(AvroNativeDirectory)/src/**/*.rs" />
+    <AvroNativeSource Include="$(AvroNativeDirectory)/crc32-iso-hdlc/Cargo.toml;$(AvroNativeDirectory)/crc32-iso-hdlc/src/**/*.rs" />
   </ItemGroup>
   <Target Name="BuildAvroNative" BeforeTargets="PrepareForBuild"
           Condition="$([MSBuild]::IsOSPlatform('Windows')) and '$(DesignTimeBuild)' != 'true'"

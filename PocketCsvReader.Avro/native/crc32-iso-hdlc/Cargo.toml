@@ -1,0 +1,9 @@
+[package]
+name = "crc"
+version = "3.4.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+
+[dependencies]
+crc32fast = "=1.5.6"

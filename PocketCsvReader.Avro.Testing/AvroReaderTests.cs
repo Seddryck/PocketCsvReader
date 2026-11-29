@@ -149,6 +149,21 @@ public class AvroReaderTests
     }
 
     [Test]
+    public void RejectsSnappyBlockWithCorruptedChecksum()
+    {
+        byte[] file = CreateFile(2_000, "snappy");
+        // The final block ends with four checksum bytes and a 16-byte sync marker.
+        file[^17] ^= 1;
+        var avro = new AvroReader();
+
+        Assert.That(() =>
+        {
+            foreach (var batch in avro.ToArrowBatches(new MemoryStream(file), batchSize: 64))
+                batch.Dispose();
+        }, Throws.TypeOf<InvalidDataException>().With.Message.Contains("Snappy CRC mismatch"));
+    }
+
+    [Test]
     public void CanReadBeforeConsumingTheCompleteFile()
     {
         byte[] file = CreateFile(50_000);
