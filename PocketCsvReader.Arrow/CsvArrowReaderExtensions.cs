@@ -1,10 +1,23 @@
 using System.Runtime.CompilerServices;
+using Apache.Arrow.Ipc;
 
 namespace PocketCsvReader.Arrow;
 
 /// <summary>Converts multiple CSV inputs into Arrow batches using the CSV reader's batch configuration.</summary>
 public static class CsvArrowReaderExtensions
 {
+    /// <summary>Opens a CSV file query as a bounded Arrow stream.</summary>
+    /// <remarks>Use a consistent output layout across the selected files. If there are no matching
+    /// rows, the stream has an empty schema. The stream owns its reader and callers own returned batches.</remarks>
+    public static ValueTask<IArrowArrayStream> ToArrowStreamAsync<TPartition>(this CsvFileQuery<TPartition> source,
+        int batchSize = 65_536, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        ArgumentOutOfRangeException.ThrowIfLessThan(batchSize, 1);
+        cancellationToken.ThrowIfCancellationRequested();
+        return FlatFileArrowStream.OpenAsync(source.ToDataReader(), batchSize, cancellationToken);
+    }
+
     public static IEnumerable<CsvArrowBatch> ToArrowBatches(this CsvReader source, string[] filenames,
         int batchSize = 65_536)
         => Read(() => source.ToDataReader(filenames), batchSize);

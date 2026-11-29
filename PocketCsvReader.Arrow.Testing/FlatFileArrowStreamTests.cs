@@ -81,6 +81,44 @@ public class FlatFileArrowStreamTests
     }
 
     [Test]
+    public async Task CsvFileQuery_StreamsMatchingRowsAndOwnsItsInput()
+    {
+        using var input = new MemoryStream("Id,Unused,Name\n7,x,Ada\n8,y,Lin\n9,z,Grace\n"u8.ToArray());
+        var query = new CsvReaderBuilder()
+            .WithDialect(d => d.WithHeader().WithLineTerminator("\n"))
+            .WithSchema(s => s.Named().WithField<int>("Id").WithField<string>("Name"))
+            .WithProjection("Name", "Id")
+            .WithFilter<int>("Id", id => id != 8)
+            .FromFiles([FileSource.Partitioned("orders.csv", 0, () => input)]).Build();
+        using (var arrow = await query.ToArrowStreamAsync(batchSize: 1))
+        {
+            AssertProjectedSchema(arrow.Schema);
+            using var first = await arrow.ReadNextRecordBatchAsync();
+            using var second = await arrow.ReadNextRecordBatchAsync();
+            Assert.That(((StringArray)first!.Column(0)).GetString(0), Is.EqualTo("Ada"));
+            Assert.That(((Int32Array)second!.Column(1)).GetValue(0), Is.EqualTo(9));
+            Assert.That(await arrow.ReadNextRecordBatchAsync(), Is.Null);
+        }
+
+        Assert.That(input.CanRead, Is.False);
+    }
+
+    [Test]
+    public async Task CsvFileQuery_WithoutMatches_ExposesAnEmptyStream()
+    {
+        using var input = new MemoryStream("Id\n7\n"u8.ToArray());
+        var query = new CsvReaderBuilder()
+            .WithDialect(d => d.WithHeader().WithLineTerminator("\n"))
+            .WithSchema(s => s.Named().WithField<int>("Id"))
+            .WithFilter<int>("Id", _ => false)
+            .FromFiles([FileSource.Partitioned("orders.csv", 0, () => input)]).Build();
+
+        using var arrow = await query.ToArrowStreamAsync();
+        Assert.That(arrow.Schema.FieldsList, Is.Empty);
+        Assert.That(await arrow.ReadNextRecordBatchAsync(), Is.Null);
+    }
+
+    [Test]
     public async Task AsyncStream_ReadsIncrementallyAndDisposesAfterEarlyExit()
     {
         using var input = new AsyncOnlyStream("Id,Unused,Name\n" + string.Concat(Enumerable.Repeat("7,unparsed,Ada\n", 10_000)));

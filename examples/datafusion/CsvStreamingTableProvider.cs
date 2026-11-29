@@ -1,3 +1,4 @@
+using System.Globalization;
 using Apache.Arrow;
 using Apache.Arrow.Ipc;
 using Apache.Arrow.Types;
@@ -5,6 +6,7 @@ using Apache.DataFusion;
 using PocketCsvReader;
 using PocketCsvReader.Arrow;
 using PocketCsvReader.Configuration;
+using PocketCsvReader.Indexing;
 
 namespace PocketCsvDataFusion;
 
@@ -16,14 +18,17 @@ internal sealed class CsvStreamingTableProvider : StreamingTableProvider
     private readonly string[] _filenames;
     private readonly string? _hiveRoot;
     private readonly Schema _csvSchema;
+    private readonly BitmapIndex? _bitmap;
+    private readonly string[] _indexColumns;
 
     public CsvStreamingTableProvider(string[][] columns, string lineEnding, string[] filenames,
-        string? hiveRoot, string[] partitionColumns)
+        string? hiveRoot, string[] partitionColumns, string[] indexColumns)
     {
         _columns = columns;
         _lineEnding = lineEnding;
         _filenames = filenames;
         _hiveRoot = hiveRoot;
+        _indexColumns = indexColumns;
         _csvSchema = new Schema(columns.Select(column => new Field(column[0], column[1] switch
         {
             "string" => StringType.Default,
@@ -32,6 +37,12 @@ internal sealed class CsvStreamingTableProvider : StreamingTableProvider
         }, nullable: true)), null);
         Schema = hiveRoot is null ? _csvSchema : new Schema(
             _csvSchema.FieldsList.Concat(partitionColumns.Select(name => new Field(name, StringType.Default, nullable: true))), null);
+        if (indexColumns.Length != 0)
+        {
+            var keys = indexColumns.Select<string, IIndexKey>(name => _csvSchema.GetFieldByName(name).DataType is Int64Type
+                ? new IndexKey<long>(name) : new IndexKey<string>(name, comparison: StringComparison.Ordinal)).ToArray();
+            _bitmap = new BitmapIndex(keys).WithOptionalIndex();
+        }
     }
 
     public override Schema Schema { get; }
@@ -42,7 +53,65 @@ internal sealed class CsvStreamingTableProvider : StreamingTableProvider
 
     public override IArrowArrayStream Scan(StreamingTableScanRequest request)
     {
-        var csv = new CsvReaderBuilder()
+        var csv = CreateCsvBuilder();
+        var partitionFilters = new List<Func<NamedPartitions, bool>>();
+        BitmapPredicate? predicate = null;
+        foreach (var filter in request.Filters)
+        {
+            var index = Schema.GetFieldIndex(filter.Column);
+            if (index >= _csvSchema.FieldsList.Count)
+            {
+                var match = ScanFilter.ForString(filter);
+                partitionFilters.Add(partitions => partitions.TryGetValue(filter.Column, out var value) && match(value));
+            }
+            else
+            {
+                ScanFilter.Apply(csv, Schema.GetFieldByIndex(index), filter);
+                if (CreateIndexTerm(filter) is { } term)
+                    predicate = predicate is null ? term : predicate.And(term);
+            }
+        }
+
+        var files = SelectFiles(csv).WithPartitionFilter(partitions =>
+            partitionFilters.All(matches => matches(partitions))).EnumerateFiles();
+        var outputSchema = request.HasProjection ? new Schema(request.Projection.Select(Schema.GetFieldByName), null) : Schema;
+        var ordinals = outputSchema.FieldsList.Select(field => _csvSchema.GetFieldIndex(field.Name)).ToArray();
+        return new CsvFileStream(csv.Build(), _csvSchema, outputSchema, ordinals, files.GetEnumerator(),
+            request.Limit, predicate is null ? null : file => csv.FromFiles([file]).Build().WithIndexedLookup(_bitmap!, predicate));
+    }
+
+    public void BuildIndexes()
+    {
+        var bitmap = _bitmap ?? throw new InvalidOperationException("This table has no bitmap index definition.");
+        var csv = CreateCsvBuilder();
+        foreach (var file in SelectFiles(csv).EnumerateFiles())
+        {
+            if (new FileInfo(file.Path).Length > 0)
+                csv.FromFiles([file]).Build().BuildIndexes(bitmap);
+        }
+    }
+
+    private BitmapPredicate? CreateIndexTerm(StreamingTableFilter filter)
+    {
+        if (filter.Operator != StreamingTableFilterOperator.Equal
+            || !_indexColumns.Contains(filter.Column, StringComparer.Ordinal))
+            return null;
+
+        if (filter.ValueKind == StreamingTableFilterValueKind.String)
+            return BitmapPredicate.Equal(filter.Column, filter.Value);
+
+        return filter.ValueKind == StreamingTableFilterValueKind.Integer
+            && long.TryParse(filter.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var value)
+                ? BitmapPredicate.Equal(filter.Column, value) : null;
+    }
+
+    private CsvFileQuery<NamedPartitions> SelectFiles(CsvReaderBuilder csv)
+        => _hiveRoot is null
+            ? csv.FromFiles(_filenames.Select(path => FileSource.Partitioned(path, EmptyPartitions))).Build()
+            : csv.FromDirectory(_hiveRoot, "*.csv").HiveStyle().Build();
+
+    private CsvReaderBuilder CreateCsvBuilder()
+        => new CsvReaderBuilder()
             .WithDialect(dialect => dialect.WithDelimiter(',').WithHeader()
                 .WithLineTerminator(_lineEnding == "lf" ? "\n" : "\r\n"))
             .WithSchema(schema =>
@@ -68,36 +137,9 @@ internal sealed class CsvStreamingTableProvider : StreamingTableProvider
             })
             .WithProjection(_columns.Select(column => column[0]).ToArray());
 
-        var partitionFilters = new List<Func<NamedPartitions, bool>>();
-        foreach (var filter in request.Filters)
-        {
-            var index = Schema.GetFieldIndex(filter.Column);
-            if (index >= _csvSchema.FieldsList.Count)
-            {
-                var match = ScanFilter.ForString(filter);
-                partitionFilters.Add(partitions => partitions.TryGetValue(filter.Column, out var value) && match(value));
-            }
-            else
-            {
-                ScanFilter.Apply(csv, Schema.GetFieldByIndex(index), filter);
-            }
-        }
-
-        var files = _hiveRoot is null
-            ? _filenames.Select(path => FileSource.Partitioned(path, EmptyPartitions))
-            : csv.FromDirectory(_hiveRoot, "*.csv").HiveStyle().Build()
-                .WithPartitionFilter(partitions => partitionFilters.All(matches => matches(partitions))).EnumerateFiles();
-
-        var outputFields = request.HasProjection
-            ? request.Projection.Select(Schema.GetFieldByName)
-            : Schema.FieldsList;
-        var outputSchema = request.HasProjection ? new Schema(outputFields, null) : Schema;
-        var ordinals = outputSchema.FieldsList.Select(field => _csvSchema.GetFieldIndex(field.Name)).ToArray();
-        return new CsvFileStream(csv.Build(), _csvSchema, outputSchema, ordinals, files.GetEnumerator(), request.Limit);
-    }
-
     private sealed class CsvFileStream(CsvReader csv, Schema csvSchema, Schema outputSchema, int[] ordinals,
-        IEnumerator<PartitionedFile<NamedPartitions>> files, ulong? limit) : IArrowArrayStream
+        IEnumerator<PartitionedFile<NamedPartitions>> files, ulong? limit,
+        Func<PartitionedFile<NamedPartitions>, CsvFileQuery<NamedPartitions>>? indexedQuery) : IArrowArrayStream
     {
         private IArrowArrayStream? _current;
         private NamedPartitions? _partition;
@@ -121,7 +163,7 @@ internal sealed class CsvStreamingTableProvider : StreamingTableProvider
                             break;
                         var file = files.Current;
                         _partition = file.Partition;
-                        _current = await OpenFileAsync(file.Path, cancellationToken).ConfigureAwait(false);
+                        _current = await OpenFileAsync(file, cancellationToken).ConfigureAwait(false);
                         if (_current is null)
                             continue;
                     }
@@ -185,17 +227,36 @@ internal sealed class CsvStreamingTableProvider : StreamingTableProvider
             }
         }
 
-        private async ValueTask<IArrowArrayStream?> OpenFileAsync(string filename, CancellationToken cancellationToken)
+        private async ValueTask<IArrowArrayStream?> OpenFileAsync(PartitionedFile<NamedPartitions> file,
+            CancellationToken cancellationToken)
         {
-            var input = File.OpenRead(filename);
+            var filename = file.Path;
+            FileStream? input = null;
             IArrowArrayStream? arrow = null;
             try
             {
-                if (input.Length == 0)
-                    return null;
-
                 var batchSize = (int)Math.Min(_remaining, 4096);
-                arrow = await csv.ToArrowStreamAsync(input, batchSize, cancellationToken).ConfigureAwait(false);
+                if (indexedQuery is null)
+                {
+                    input = File.OpenRead(filename);
+                    if (input.Length == 0)
+                        return null;
+
+                    arrow = await csv.ToArrowStreamAsync(input, batchSize, cancellationToken).ConfigureAwait(false);
+                }
+                else
+                {
+                    if (new FileInfo(filename).Length == 0)
+                        return null;
+
+                    arrow = await indexedQuery(file).ToArrowStreamAsync(batchSize, cancellationToken).ConfigureAwait(false);
+                    if (arrow.Schema.FieldsList.Count == 0)
+                    {
+                        arrow.Dispose();
+                        return null;
+                    }
+                }
+
                 var fields = arrow.Schema.FieldsList;
                 if (fields.Count != csvSchema.FieldsList.Count || !fields.Zip(csvSchema.FieldsList).All(pair =>
                     pair.First.Name == pair.Second.Name && pair.First.DataType.TypeId == pair.Second.DataType.TypeId))
@@ -213,7 +274,7 @@ internal sealed class CsvStreamingTableProvider : StreamingTableProvider
             finally
             {
                 if (arrow is null)
-                    input.Dispose();
+                    input?.Dispose();
             }
         }
 

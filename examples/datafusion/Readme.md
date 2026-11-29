@@ -34,3 +34,18 @@ dotnet run --project PocketCsvDataFusion.csproj -- sales-by-region.sql --hive-ta
 The query returns two orders totaling `111.50` for `west`. DataFusion pushes the region comparison into the provider, which leaves the east CSV unopened. PocketCsvReader applies the pushed customer comparison to rows in the west CSV. Each stream reads batches of up to 4,096 rows.
 
 Run `pwsh -File Test-PartitionPushdown.ps1` to check partition pruning, row filtering before Arrow conversion, and count-only scans.
+
+## Use a bitmap index
+
+Append `--bitmap <column,...>` to a `--table` or `--hive-table` group. Choose `string` or `int64` CSV columns. Build the sidecars explicitly, then pass the same table configuration and ordered keys when querying.
+
+```shell
+dotnet run --project PocketCsvDataFusion.csproj -- --build-indexes --hive-table sales "customer_id:int64,amount:decimal" lf sales region --bitmap customer_id
+dotnet run --project PocketCsvDataFusion.csproj -- sales-by-id.sql --hive-table sales "customer_id:int64,amount:decimal" lf sales region --bitmap customer_id
+```
+
+The build command writes an `orders.csv.bitmap.idx` beside each nonempty input. The sample returns the `12.50` order for customer `1` in the west partition. The provider prunes partitions first, seeks to matching rows for pushed equality predicates on indexed columns, and applies the other pushed comparisons during row reads.
+
+Queries scan sequentially when a sidecar is missing or the reader cannot use an index. A stale, corrupt, or incompatible sidecar produces an error when consulted. Rebuild the indexes after changing CSV data or index definitions.
+
+Run `pwsh -File Test-IndexPushdown.ps1` to verify indexed results, fallback, and sidecar validation.
