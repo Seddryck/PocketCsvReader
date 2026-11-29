@@ -7,7 +7,7 @@ This standalone .NET example registers CSV inputs with DataFusion's `StreamingTa
 Use the .NET 10 SDK. From this directory, run the command below to join two sales files with a customer table.
 
 ```shell
-dotnet run --project PocketCsvDataFusion.csproj -- sales-by-customer.sql --table sales "customer_id:int64,amount:decimal" lf sales-east.csv sales-west.csv --table customers "customer_id:int64,customer_name:string,country:string" lf customers.csv
+dotnet run --project PocketCsvDataFusion.csproj -- sales-by-customer.sql --hive-table sales "customer_id:int64,amount:decimal" lf sales region --table customers "customer_id:int64,customer_name:string,country:string" lf customers.csv
 ```
 
 | customer_name | orders | total_amount |
@@ -21,4 +21,14 @@ The project restores the DataFusion C# binding and its native runtime package fo
 
 Pass a UTF-8 SQL file followed by one or more `--table <name> <header:type,...> <lf|crlf> <input.csv> [input.csv ...]` groups. Use lowercase SQL identifiers for table names. Inputs are comma-delimited and use headers. Supported types are `string`, `int64`, and `decimal`. Files in a table share the named schema and line ending. Columns can appear in different orders. Header-only and zero-byte files contribute zero rows. The command displays up to 20 result rows.
 
-DataFusion applies SQL filters and projections after receiving the Arrow batches. PocketCsvReader reads the configured columns in batches of up to 4,096 rows.
+## Query a partitioned table
+
+Use `--hive-table <name> <header:type,...> <lf|crlf> <root> <partition-column,...>` to discover CSV files under a Hive-style directory tree. The partition columns are SQL strings populated from directory segments such as `region=west`. Missing partition values are SQL NULL. Partition column names must differ from the CSV column names.
+
+```shell
+dotnet run --project PocketCsvDataFusion.csproj -- sales-by-region.sql --hive-table sales "customer_id:int64,amount:decimal" lf sales region
+```
+
+The query returns two orders totaling `111.50` for `west`. DataFusion pushes the region comparison into the provider, which leaves the east CSV unopened. PocketCsvReader applies the pushed customer comparison to rows in the west CSV. DataFusion evaluates predicates outside the binding's supported column-to-literal comparisons, such as `LIKE` and `IS NULL`. Each stream reads batches of up to 4,096 rows.
+
+Run `pwsh -File Test-PartitionPushdown.ps1` to check a count-only query against a malformed CSV in an excluded partition.

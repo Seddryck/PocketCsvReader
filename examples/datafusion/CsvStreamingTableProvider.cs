@@ -10,60 +10,103 @@ namespace PocketCsvDataFusion;
 
 internal sealed class CsvStreamingTableProvider : StreamingTableProvider
 {
-    private readonly CsvReader _csv;
+    private static readonly NamedPartitions EmptyPartitions = new([]);
+    private readonly string[][] _columns;
+    private readonly string _lineEnding;
     private readonly string[] _filenames;
+    private readonly string? _hiveRoot;
+    private readonly Schema _csvSchema;
 
-    public CsvStreamingTableProvider(string[][] columns, string lineEnding, string[] filenames)
+    public CsvStreamingTableProvider(string[][] columns, string lineEnding, string[] filenames,
+        string? hiveRoot, string[] partitionColumns)
     {
+        _columns = columns;
+        _lineEnding = lineEnding;
         _filenames = filenames;
-        var fields = new List<Field>();
-        _csv = new CsvReaderBuilder()
-            .WithDialect(dialect => dialect.WithDelimiter(',').WithHeader()
-                .WithLineTerminator(lineEnding == "lf" ? "\n" : "\r\n"))
-            .WithSchema(schema =>
-            {
-                var named = schema.Named();
-                foreach (var column in columns)
-                {
-                    var name = column[0];
-                    IArrowType arrowType;
-                    switch (column[1])
-                    {
-                        case "string":
-                            named.WithField<string>(name);
-                            arrowType = StringType.Default;
-                            break;
-                        case "int64":
-                            named.WithField<long>(name);
-                            arrowType = Int64Type.Default;
-                            break;
-                        default:
-                            named.WithNumberField<decimal>(name);
-                            arrowType = new Decimal128Type(38, 18);
-                            break;
-                    }
-
-                    fields.Add(new Field(name, arrowType, nullable: true));
-                }
-
-                return named;
-            })
-            .WithProjection(columns.Select(column => column[0]).ToArray())
-            .Build();
-        Schema = new Schema(fields, null);
+        _hiveRoot = hiveRoot;
+        _csvSchema = new Schema(columns.Select(column => new Field(column[0], column[1] switch
+        {
+            "string" => StringType.Default,
+            "int64" => Int64Type.Default,
+            _ => new Decimal128Type(38, 18),
+        }, nullable: true)), null);
+        Schema = hiveRoot is null ? _csvSchema : new Schema(
+            _csvSchema.FieldsList.Concat(partitionColumns.Select(name => new Field(name, StringType.Default, nullable: true))), null);
     }
 
     public override Schema Schema { get; }
 
-    public override IArrowArrayStream Scan() => new CsvFileStream(_csv, Schema, _filenames);
+    // The binding advertises exact pushdown as a group. Unpartitioned tables
+    // can leave SQL filters, projections and limits to DataFusion.
+    public override bool SupportsPushdown => _hiveRoot is not null;
 
-    private sealed class CsvFileStream(CsvReader csv, Schema schema, string[] filenames) : IArrowArrayStream
+    public override IArrowArrayStream Scan() => Scan(StreamingTableScanRequest.Empty);
+
+    public override IArrowArrayStream Scan(StreamingTableScanRequest request)
+    {
+        var csv = new CsvReaderBuilder()
+            .WithDialect(dialect => dialect.WithDelimiter(',').WithHeader()
+                .WithLineTerminator(_lineEnding == "lf" ? "\n" : "\r\n"))
+            .WithSchema(schema =>
+            {
+                var named = schema.Named();
+                foreach (var column in _columns)
+                {
+                    switch (column[1])
+                    {
+                        case "string":
+                            named.WithField<string>(column[0]);
+                            break;
+                        case "int64":
+                            named.WithField<long>(column[0]);
+                            break;
+                        default:
+                            named.WithNumberField<decimal>(column[0]);
+                            break;
+                    }
+                }
+
+                return named;
+            })
+            .WithProjection(_columns.Select(column => column[0]).ToArray());
+
+        var partitionFilters = new List<Func<NamedPartitions, bool>>();
+        foreach (var filter in request.Filters)
+        {
+            var index = Schema.GetFieldIndex(filter.Column);
+            if (index >= _csvSchema.FieldsList.Count)
+            {
+                var match = ScanFilter.ForString(filter);
+                partitionFilters.Add(partitions => partitions.TryGetValue(filter.Column, out var value) && match(value));
+            }
+            else
+            {
+                ScanFilter.Apply(csv, Schema.GetFieldByIndex(index), filter);
+            }
+        }
+
+        var files = _hiveRoot is null
+            ? _filenames.Select(path => FileSource.Partitioned(path, EmptyPartitions))
+            : csv.FromDirectory(_hiveRoot, "*.csv").HiveStyle().Build()
+                .WithPartitionFilter(partitions => partitionFilters.All(matches => matches(partitions))).EnumerateFiles();
+
+        var outputFields = request.HasProjection
+            ? request.Projection.Select(Schema.GetFieldByName)
+            : Schema.FieldsList;
+        var outputSchema = request.HasProjection ? new Schema(outputFields, null) : Schema;
+        var ordinals = outputSchema.FieldsList.Select(field => _csvSchema.GetFieldIndex(field.Name)).ToArray();
+        return new CsvFileStream(csv.Build(), _csvSchema, outputSchema, ordinals, files.GetEnumerator(), request.Limit);
+    }
+
+    private sealed class CsvFileStream(CsvReader csv, Schema csvSchema, Schema outputSchema, int[] ordinals,
+        IEnumerator<PartitionedFile<NamedPartitions>> files, ulong? limit) : IArrowArrayStream
     {
         private IArrowArrayStream? _current;
-        private int _nextFile;
+        private NamedPartitions? _partition;
+        private ulong _remaining = limit ?? ulong.MaxValue;
         private bool _disposed;
 
-        public Schema Schema { get; } = schema;
+        public Schema Schema { get; } = outputSchema;
 
         public async ValueTask<RecordBatch?> ReadNextRecordBatchAsync(CancellationToken cancellationToken = default)
         {
@@ -72,18 +115,26 @@ internal sealed class CsvStreamingTableProvider : StreamingTableProvider
 
             try
             {
-                while (_current is not null || _nextFile < filenames.Length)
+                while (_remaining != 0)
                 {
                     if (_current is null)
                     {
-                        _current = await OpenNextFileAsync(filenames[_nextFile++], cancellationToken).ConfigureAwait(false);
+                        if (!files.MoveNext())
+                            break;
+                        var file = files.Current;
+                        _partition = file.Partition;
+                        _current = await OpenFileAsync(file.Path, cancellationToken).ConfigureAwait(false);
                         if (_current is null)
                             continue;
                     }
 
                     var batch = await _current.ReadNextRecordBatchAsync(cancellationToken).ConfigureAwait(false);
                     if (batch is not null)
-                        return batch;
+                    {
+                        var length = (int)Math.Min((ulong)batch.Length, _remaining);
+                        _remaining -= (ulong)length;
+                        return ShapeBatch(batch, length);
+                    }
 
                     _current.Dispose();
                     _current = null;
@@ -98,7 +149,45 @@ internal sealed class CsvStreamingTableProvider : StreamingTableProvider
             }
         }
 
-        private async ValueTask<IArrowArrayStream?> OpenNextFileAsync(string filename, CancellationToken cancellationToken)
+        private RecordBatch ShapeBatch(RecordBatch batch, int length)
+        {
+            if (ReferenceEquals(csvSchema, Schema) && length == batch.Length)
+                return batch;
+
+            using (batch)
+            {
+                var arrays = new List<IArrowArray>(ordinals.Length);
+                try
+                {
+                    for (var index = 0; index < ordinals.Length; index++)
+                    {
+                        var ordinal = ordinals[index];
+                        if (ordinal >= 0)
+                        {
+                            arrays.Add(ArrowArrayFactory.SliceShared(batch.Column(ordinal), 0, length));
+                        }
+                        else
+                        {
+                            _partition!.TryGetValue(Schema.FieldsList[index].Name, out var value);
+                            var builder = new StringArray.Builder();
+                            for (var row = 0; row < length; row++)
+                                builder.Append(value);
+                            arrays.Add(builder.Build());
+                        }
+                    }
+
+                    return new RecordBatch(Schema, arrays, length);
+                }
+                catch
+                {
+                    foreach (var array in arrays)
+                        array.Dispose();
+                    throw;
+                }
+            }
+        }
+
+        private async ValueTask<IArrowArrayStream?> OpenFileAsync(string filename, CancellationToken cancellationToken)
         {
             var input = File.OpenRead(filename);
             IArrowArrayStream? arrow = null;
@@ -107,10 +196,10 @@ internal sealed class CsvStreamingTableProvider : StreamingTableProvider
                 if (input.Length == 0)
                     return null;
 
-                arrow = await csv.ToArrowStreamAsync(input, batchSize: 4096, cancellationToken: cancellationToken)
-                    .ConfigureAwait(false);
+                var batchSize = (int)Math.Min(_remaining, 4096);
+                arrow = await csv.ToArrowStreamAsync(input, batchSize, cancellationToken).ConfigureAwait(false);
                 var fields = arrow.Schema.FieldsList;
-                if (fields.Count != Schema.FieldsList.Count || !fields.Zip(Schema.FieldsList).All(pair =>
+                if (fields.Count != csvSchema.FieldsList.Count || !fields.Zip(csvSchema.FieldsList).All(pair =>
                     pair.First.Name == pair.Second.Name && pair.First.DataType.TypeId == pair.Second.DataType.TypeId))
                 {
                     throw new InvalidDataException($"The parsed columns in '{filename}' do not match the requested schema.");
@@ -136,8 +225,14 @@ internal sealed class CsvStreamingTableProvider : StreamingTableProvider
                 return;
 
             _disposed = true;
-            _current?.Dispose();
-            _current = null;
+            try
+            {
+                _current?.Dispose();
+            }
+            finally
+            {
+                files.Dispose();
+            }
         }
     }
 }
