@@ -21,6 +21,8 @@ The project restores the DataFusion C# binding and its native runtime package fo
 
 Pass a UTF-8 SQL file followed by one or more `--table <name> <header:type,...> <lf|crlf> <input.csv> [input.csv ...]` groups. Use lowercase SQL identifiers for table names. Inputs are comma-delimited and use headers. Supported types are `string`, `int64`, and `decimal`. Files in a table share the named schema and line ending. Columns can appear in different orders. Header-only and zero-byte files contribute zero rows. The command displays up to 20 result rows.
 
+For both `--table` and `--hive-table`, PocketCsvReader applies pushed CSV-column comparisons as it reads each row. Rejected rows do not reach Arrow conversion. DataFusion evaluates expressions it does not pass to the provider, such as `LIKE` and `IS NULL`.
+
 ## Query a partitioned table
 
 Use `--hive-table <name> <header:type,...> <lf|crlf> <root> <partition-column,...>` to discover CSV files under a Hive-style directory tree. The partition columns are SQL strings populated from directory segments such as `region=west`. Missing partition values are SQL NULL. Partition column names must differ from the CSV column names.
@@ -29,6 +31,6 @@ Use `--hive-table <name> <header:type,...> <lf|crlf> <root> <partition-column,..
 dotnet run --project PocketCsvDataFusion.csproj -- sales-by-region.sql --hive-table sales "customer_id:int64,amount:decimal" lf sales region
 ```
 
-The query returns two orders totaling `111.50` for `west`. DataFusion pushes the region comparison into the provider, which leaves the east CSV unopened. PocketCsvReader applies the pushed customer comparison to rows in the west CSV. DataFusion evaluates predicates outside the binding's supported column-to-literal comparisons, such as `LIKE` and `IS NULL`. Each stream reads batches of up to 4,096 rows.
+The query returns two orders totaling `111.50` for `west`. DataFusion pushes the region comparison into the provider, which leaves the east CSV unopened. PocketCsvReader applies the pushed customer comparison to rows in the west CSV. Each stream reads batches of up to 4,096 rows.
 
-Run `pwsh -File Test-PartitionPushdown.ps1` to check a count-only query against a malformed CSV in an excluded partition.
+Run `pwsh -File Test-PartitionPushdown.ps1` to check partition pruning, row filtering before Arrow conversion, and count-only scans.

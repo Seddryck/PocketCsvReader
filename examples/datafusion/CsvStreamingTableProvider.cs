@@ -36,9 +36,7 @@ internal sealed class CsvStreamingTableProvider : StreamingTableProvider
 
     public override Schema Schema { get; }
 
-    // The binding advertises exact pushdown as a group. Unpartitioned tables
-    // can leave SQL filters, projections and limits to DataFusion.
-    public override bool SupportsPushdown => _hiveRoot is not null;
+    public override bool SupportsPushdown => true;
 
     public override IArrowArrayStream Scan() => Scan(StreamingTableScanRequest.Empty);
 

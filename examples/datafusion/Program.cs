@@ -36,24 +36,17 @@ for (var start = 1; start < args.Length;)
 
     var provider = new CsvStreamingTableProvider(columns, lineEnding, hive ? [] : args[(start + 4)..end],
         hive ? args[start + 4] : null, partitionColumns);
-    if (hive)
-    {
-        const string sourceSchema = "pocket_csv_sources";
-        context.RegisterStreamingTable(sourceSchema, name, provider);
-        var table = QuoteIdentifier(name);
-        var partition = QuoteIdentifier(partitionColumns[0]);
-        // Arrow .NET 23 cannot export an empty schema over the C Stream interface.
-        // Keep a partition column in the scan even when SQL projects only a row count.
-        using var view = context.Sql($"""
-            CREATE VIEW {table} AS
-            SELECT * FROM {sourceSchema}.{table}
-            WHERE COALESCE(LENGTH({partition}), 0) >= 0
-            """);
-    }
-    else
-    {
-        context.RegisterStreamingTable(name, provider);
-    }
+    const string sourceSchema = "pocket_csv_sources";
+    context.RegisterStreamingTable(sourceSchema, name, provider);
+    var table = QuoteIdentifier(name);
+    var scanColumn = QuoteIdentifier(hive ? partitionColumns[0] : columns[0][0]);
+    // Arrow .NET 23 cannot export an empty schema over the C Stream interface.
+    // Keep one column in the scan even when SQL projects only a row count.
+    using var view = context.Sql($"""
+        CREATE VIEW {table} AS
+        SELECT * FROM {sourceSchema}.{table}
+        WHERE COALESCE(LENGTH(CAST({scanColumn} AS VARCHAR)), 0) >= 0
+        """);
 
     start = end;
 }
