@@ -23,7 +23,18 @@ public abstract class FlatFileReader<TProfile, TDataReader>
     internal virtual bool ReadsHeaderBeforeSeek => false;
 
     public TDataReader ToDataReader(string filename)
-        => CreateDataReader(OpenRead(filename));
+    {
+        var stream = OpenRead(filename);
+        try
+        {
+            return CreateDataReader(stream);
+        }
+        catch
+        {
+            stream.Dispose();
+            throw;
+        }
+    }
 
     public TDataReader ToDataReader(Stream stream)
     {
