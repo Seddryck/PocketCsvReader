@@ -1,0 +1,201 @@
+target_partitions,round,case,elapsed_ms
+1,1,Native DataFusion CSV,10.513000
+1,1,PocketCsvReader basic,81.032700
+1,1,Partition only,18.237100
+1,1,Partition + row filtering,11.657100
+1,1,Partition + row filtering + bitmap,6.856900
+1,2,PocketCsvReader basic,80.217100
+1,2,Partition only,17.538400
+1,2,Partition + row filtering,12.338300
+1,2,Partition + row filtering + bitmap,6.739000
+1,2,Native DataFusion CSV,10.080400
+1,3,Partition only,15.937400
+1,3,Partition + row filtering,10.449200
+1,3,Partition + row filtering + bitmap,6.228600
+1,3,Native DataFusion CSV,9.793700
+1,3,PocketCsvReader basic,81.022800
+1,4,Partition + row filtering,11.582700
+1,4,Partition + row filtering + bitmap,6.866500
+1,4,Native DataFusion CSV,10.174500
+1,4,PocketCsvReader basic,79.492900
+1,4,Partition only,17.300300
+1,5,Partition + row filtering + bitmap,6.889500
+1,5,Native DataFusion CSV,10.461100
+1,5,PocketCsvReader basic,80.269900
+1,5,Partition only,17.753800
+1,5,Partition + row filtering,11.290700
+1,6,Native DataFusion CSV,9.991300
+1,6,Partition + row filtering + bitmap,6.579100
+1,6,Partition + row filtering,11.257900
+1,6,Partition only,15.862500
+1,6,PocketCsvReader basic,79.677800
+1,7,PocketCsvReader basic,83.028000
+1,7,Native DataFusion CSV,11.217900
+1,7,Partition + row filtering + bitmap,7.121100
+1,7,Partition + row filtering,12.485700
+1,7,Partition only,18.273900
+1,8,Partition only,17.567000
+1,8,PocketCsvReader basic,79.016600
+1,8,Native DataFusion CSV,10.998800
+1,8,Partition + row filtering + bitmap,6.848900
+1,8,Partition + row filtering,10.947800
+1,9,Partition + row filtering,10.901700
+1,9,Partition only,16.042200
+1,9,PocketCsvReader basic,80.140500
+1,9,Native DataFusion CSV,10.681200
+1,9,Partition + row filtering + bitmap,7.215600
+1,10,Partition + row filtering + bitmap,6.118100
+1,10,Partition + row filtering,11.389300
+1,10,Partition only,17.534900
+1,10,PocketCsvReader basic,77.936000
+1,10,Native DataFusion CSV,10.550300
+1,11,Native DataFusion CSV,10.094900
+1,11,PocketCsvReader basic,80.796800
+1,11,Partition only,17.102700
+1,11,Partition + row filtering,11.978700
+1,11,Partition + row filtering + bitmap,6.710200
+1,12,PocketCsvReader basic,78.269700
+1,12,Partition only,16.920000
+1,12,Partition + row filtering,11.850400
+1,12,Partition + row filtering + bitmap,6.513000
+1,12,Native DataFusion CSV,10.026800
+1,13,Partition only,18.850600
+1,13,Partition + row filtering,12.510200
+1,13,Partition + row filtering + bitmap,8.629900
+1,13,Native DataFusion CSV,11.098900
+1,13,PocketCsvReader basic,80.724300
+1,14,Partition + row filtering,13.322800
+1,14,Partition + row filtering + bitmap,7.122000
+1,14,Native DataFusion CSV,10.796300
+1,14,PocketCsvReader basic,79.216700
+1,14,Partition only,17.444900
+1,15,Partition + row filtering + bitmap,7.732900
+1,15,Native DataFusion CSV,10.069100
+1,15,PocketCsvReader basic,76.785500
+1,15,Partition only,18.352500
+1,15,Partition + row filtering,15.723400
+1,16,Native DataFusion CSV,10.253600
+1,16,Partition + row filtering + bitmap,6.952400
+1,16,Partition + row filtering,15.646900
+1,16,Partition only,15.853900
+1,16,PocketCsvReader basic,81.373600
+1,17,PocketCsvReader basic,79.458000
+1,17,Native DataFusion CSV,11.185900
+1,17,Partition + row filtering + bitmap,8.100800
+1,17,Partition + row filtering,15.390300
+1,17,Partition only,17.090800
+1,18,Partition only,17.214500
+1,18,PocketCsvReader basic,82.547400
+1,18,Native DataFusion CSV,11.857200
+1,18,Partition + row filtering + bitmap,7.843500
+1,18,Partition + row filtering,14.621600
+1,19,Partition + row filtering,14.799500
+1,19,Partition only,18.826900
+1,19,PocketCsvReader basic,83.269700
+1,19,Native DataFusion CSV,11.430700
+1,19,Partition + row filtering + bitmap,7.293900
+1,20,Partition + row filtering + bitmap,6.936500
+1,20,Partition + row filtering,14.366700
+1,20,Partition only,16.928300
+1,20,PocketCsvReader basic,81.861300
+1,20,Native DataFusion CSV,11.916000
+1,21,Native DataFusion CSV,10.706600
+1,21,PocketCsvReader basic,80.305800
+1,21,Partition only,16.781100
+1,21,Partition + row filtering,13.206900
+1,21,Partition + row filtering + bitmap,6.129400
+1,22,PocketCsvReader basic,79.556500
+1,22,Partition only,17.290400
+1,22,Partition + row filtering,8.609800
+1,22,Partition + row filtering + bitmap,6.018500
+1,22,Native DataFusion CSV,10.342900
+1,23,Partition only,15.836200
+1,23,Partition + row filtering,7.341300
+1,23,Partition + row filtering + bitmap,4.580200
+1,23,Native DataFusion CSV,10.018600
+1,23,PocketCsvReader basic,77.571400
+1,24,Partition + row filtering,7.816400
+1,24,Partition + row filtering + bitmap,4.987400
+1,24,Native DataFusion CSV,10.138700
+1,24,PocketCsvReader basic,79.471900
+1,24,Partition only,19.016300
+1,25,Partition + row filtering + bitmap,5.365000
+1,25,Native DataFusion CSV,10.765200
+1,25,PocketCsvReader basic,81.064800
+1,25,Partition only,17.569800
+1,25,Partition + row filtering,7.479100
+1,26,Native DataFusion CSV,10.778600
+1,26,Partition + row filtering + bitmap,5.024400
+1,26,Partition + row filtering,7.061100
+1,26,Partition only,16.454600
+1,26,PocketCsvReader basic,83.835300
+1,27,PocketCsvReader basic,79.475000
+1,27,Native DataFusion CSV,11.088800
+1,27,Partition + row filtering + bitmap,4.750900
+1,27,Partition + row filtering,6.579300
+1,27,Partition only,15.534700
+1,28,Partition only,15.664800
+1,28,PocketCsvReader basic,80.128200
+1,28,Native DataFusion CSV,10.875600
+1,28,Partition + row filtering + bitmap,4.734900
+1,28,Partition + row filtering,6.668900
+1,29,Partition + row filtering,6.427800
+1,29,Partition only,16.021100
+1,29,PocketCsvReader basic,76.063200
+1,29,Native DataFusion CSV,10.613600
+1,29,Partition + row filtering + bitmap,5.406200
+1,30,Partition + row filtering + bitmap,4.365000
+1,30,Partition + row filtering,6.622200
+1,30,Partition only,19.124000
+1,30,PocketCsvReader basic,82.257000
+1,30,Native DataFusion CSV,10.321900
+1,31,Native DataFusion CSV,9.630200
+1,31,PocketCsvReader basic,80.149500
+1,31,Partition only,16.284900
+1,31,Partition + row filtering,6.900800
+1,31,Partition + row filtering + bitmap,4.773600
+1,32,PocketCsvReader basic,79.572800
+1,32,Partition only,16.025200
+1,32,Partition + row filtering,6.802600
+1,32,Partition + row filtering + bitmap,4.136700
+1,32,Native DataFusion CSV,9.760200
+1,33,Partition only,18.150900
+1,33,Partition + row filtering,6.901400
+1,33,Partition + row filtering + bitmap,4.416400
+1,33,Native DataFusion CSV,9.882100
+1,33,PocketCsvReader basic,76.422300
+1,34,Partition + row filtering,7.369300
+1,34,Partition + row filtering + bitmap,4.391500
+1,34,Native DataFusion CSV,10.003400
+1,34,PocketCsvReader basic,79.696800
+1,34,Partition only,16.304700
+1,35,Partition + row filtering + bitmap,4.518200
+1,35,Native DataFusion CSV,9.922300
+1,35,PocketCsvReader basic,79.880000
+1,35,Partition only,16.136600
+1,35,Partition + row filtering,6.819400
+1,36,Native DataFusion CSV,9.933400
+1,36,Partition + row filtering + bitmap,4.196000
+1,36,Partition + row filtering,9.280100
+1,36,Partition only,15.633800
+1,36,PocketCsvReader basic,78.687800
+1,37,PocketCsvReader basic,77.172200
+1,37,Native DataFusion CSV,10.415000
+1,37,Partition + row filtering + bitmap,5.124100
+1,37,Partition + row filtering,6.624200
+1,37,Partition only,18.300500
+1,38,Partition only,15.707500
+1,38,PocketCsvReader basic,79.635600
+1,38,Native DataFusion CSV,10.471400
+1,38,Partition + row filtering + bitmap,4.481400
+1,38,Partition + row filtering,6.546300
+1,39,Partition + row filtering,6.462400
+1,39,Partition only,15.557600
+1,39,PocketCsvReader basic,78.173600
+1,39,Native DataFusion CSV,10.180600
+1,39,Partition + row filtering + bitmap,4.435100
+1,40,Partition + row filtering + bitmap,4.805600
+1,40,Partition + row filtering,6.606200
+1,40,Partition only,15.570100
+1,40,PocketCsvReader basic,77.549900
+1,40,Native DataFusion CSV,10.492800

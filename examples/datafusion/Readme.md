@@ -49,3 +49,7 @@ The build command writes an `orders.csv.bitmap.idx` beside each nonempty input. 
 Queries scan sequentially when a sidecar is missing or the reader cannot use an index. A stale, corrupt, or incompatible sidecar produces an error when consulted. Rebuild the indexes after changing CSV data or index definitions.
 
 Run `pwsh -File Test-IndexPushdown.ps1` to verify indexed results, fallback, and sidecar validation.
+
+## RealCsv benchmark
+
+The [five-way RealCsv comparison](../../benchmarks/DataFusionRealCsv/README.md) includes the runnable harness, query timings, and raw samples.

@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFrameworks>net10.0</TargetFrameworks>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Apache.DataFusion" Version="0.2.1" />
+    <PackageReference Include="Apache.DataFusion.Native.$(NETCoreSdkPortableRuntimeIdentifier)" Version="0.2.1" />
+    <ProjectReference Include="../../PocketCsvReader.Benchmark/PocketCsvReader.Benchmark.csproj" />
+    <ProjectReference Include="../../PocketCsvReader.Arrow/PocketCsvReader.Arrow.csproj" />
+    <Compile Include="../../examples/datafusion/CsvStreamingTableProvider.cs" Link="CsvStreamingTableProvider.cs" />
+    <Compile Include="../../examples/datafusion/ScanFilter.cs" Link="ScanFilter.cs" />
+  </ItemGroup>
+</Project>
