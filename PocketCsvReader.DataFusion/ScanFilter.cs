@@ -5,7 +5,7 @@ using Apache.Arrow.Types;
 using Apache.DataFusion;
 using PocketCsvReader.Configuration;
 
-namespace PocketCsvDataFusion;
+namespace PocketCsvReader.DataFusion;
 
 internal static class ScanFilter
 {

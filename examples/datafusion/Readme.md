@@ -1,6 +1,47 @@
 # Query PocketCsvReader CSV data with Apache DataFusion
 
-This standalone .NET example registers CSV inputs with DataFusion's `StreamingTableProvider`. Each scan gets its own `IArrowArrayStream`, which opens the CSV files on demand through PocketCsvReader's `ToArrowStreamAsync`. DataFusion pulls Arrow batches across the Arrow C Data Interface. There are no intermediate IPC files.
+This .NET example uses the `PocketCsvReader.DataFusion` library. Its shared `PocketStreamingTableProvider` handles DataFusion registration and scan dispatch. The CSV provider opens each scan through PocketCsvReader, and DataFusion pulls the resulting Arrow batches across the Arrow C Data Interface. There are no intermediate IPC files.
+
+## Use the library from C#
+
+Add a project reference to [PocketCsvReader.DataFusion](../../PocketCsvReader.DataFusion/PocketCsvReader.DataFusion.csproj). Add the native DataFusion package for your app's runtime, such as `Apache.DataFusion.Native.win-x64` version `0.2.1` for Windows x64.
+
+```csharp
+using Apache.DataFusion;
+using PocketCsvReader.DataFusion;
+
+var sales = new CsvStreamingTableProvider(new CsvStreamingTableOptions
+{
+    Columns =
+    [
+        new("customer_id", CsvTableColumnType.Int64),
+        new("amount", CsvTableColumnType.Decimal),
+    ],
+    Filenames = ["sales/region=east/orders.csv", "sales/region=west/orders.csv"],
+    LineTerminator = "\n",
+    BitmapIndexColumns = ["customer_id"],
+});
+
+// Run during data preparation and after source files change.
+if (args.Contains("--build-indexes"))
+{
+    sales.BuildIndexes();
+    return;
+}
+
+using var context = new SessionContext();
+sales.Register(context, "sales");
+using var query = context.Sql("""
+    SELECT customer_id, amount
+    FROM sales
+    WHERE customer_id = 1
+    """);
+query.Show(20);
+```
+
+For Hive-style input, set `HiveRoot` and `PartitionColumns` in place of `Filenames`. Use the provider's `Register` method for count-only queries as well.
+
+To adapt another reader, derive from `PocketStreamingTableProvider`, expose its Arrow schema, and implement `OpenScan` to return a fresh `IArrowArrayStream`. DataFusion evaluates filters and projections when the provider uses the base class's default pushdown behavior.
 
 ## Run the example
 

@@ -5,7 +5,7 @@ using Apache.Arrow;
 using Apache.Arrow.Ipc;
 using Apache.Arrow.Types;
 using Apache.DataFusion;
-using PocketCsvDataFusion;
+using PocketCsvReader.DataFusion;
 using PocketCsvReader.Benchmark.RealWorkloadWithCsv;
 
 const int Warmups = 12;
@@ -73,14 +73,31 @@ try
             selectedBytes = length;
     }
 
-    string[][] csvColumns =
+    CsvTableColumn[] csvColumns =
     [
-        ["university", "string"], ["firstname", "string"], ["lastname", "string"], ["quarter", "string"],
-        ["score", "decimal"], ["credits", "int64"], ["registrationdate", "string"],
+        new("university", CsvTableColumnType.String), new("firstname", CsvTableColumnType.String),
+        new("lastname", CsvTableColumnType.String), new("quarter", CsvTableColumnType.String),
+        new("score", CsvTableColumnType.Decimal), new("credits", CsvTableColumnType.Int64),
+        new("registrationdate", CsvTableColumnType.String),
     ];
-    var basic = new CsvStreamingTableProvider([.. csvColumns, ["shard", "string"]], "crlf", [flat], null, [], []);
-    var partitioned = new CsvStreamingTableProvider(csvColumns, "crlf", [], hive, ["shard"], []);
-    var indexed = new CsvStreamingTableProvider(csvColumns, "crlf", [], hive, ["shard"], ["quarter", "university"]);
+    var basic = new CsvStreamingTableProvider(new CsvStreamingTableOptions
+    {
+        Columns = [.. csvColumns, new("shard", CsvTableColumnType.String)],
+        Filenames = [flat],
+    });
+    var partitioned = new CsvStreamingTableProvider(new CsvStreamingTableOptions
+    {
+        Columns = csvColumns,
+        HiveRoot = hive,
+        PartitionColumns = ["shard"],
+    });
+    var indexed = new CsvStreamingTableProvider(new CsvStreamingTableOptions
+    {
+        Columns = csvColumns,
+        HiveRoot = hive,
+        PartitionColumns = ["shard"],
+        BitmapIndexColumns = ["quarter", "university"],
+    });
     var buildTimer = Stopwatch.StartNew();
     indexed.BuildIndexes();
     buildTimer.Stop();

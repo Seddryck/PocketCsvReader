@@ -1,5 +1,5 @@
 using Apache.DataFusion;
-using PocketCsvDataFusion;
+using PocketCsvReader.DataFusion;
 
 if (args.Length < 6)
     return Usage();
@@ -44,25 +44,27 @@ for (var start = 1; start < args.Length;)
         || indexColumns.Any(key => !columns.Any(column => column[0] == key && column[1] is "string" or "int64")))
         return Usage();
 
-    var provider = new CsvStreamingTableProvider(columns, lineEnding, hive ? [] : args[(start + 4)..inputEnd],
-        hive ? args[start + 4] : null, partitionColumns, indexColumns);
+    var provider = new CsvStreamingTableProvider(new CsvStreamingTableOptions
+    {
+        Columns = columns.Select(column => new CsvTableColumn(column[0], column[1] switch
+        {
+            "string" => CsvTableColumnType.String,
+            "int64" => CsvTableColumnType.Int64,
+            _ => CsvTableColumnType.Decimal,
+        })).ToArray(),
+        LineTerminator = lineEnding == "lf" ? "\n" : "\r\n",
+        Filenames = hive ? [] : args[(start + 4)..inputEnd],
+        HiveRoot = hive ? args[start + 4] : null,
+        PartitionColumns = partitionColumns,
+        BitmapIndexColumns = indexColumns,
+    });
     start = end;
     if (context is null)
     {
         provider.BuildIndexes();
         continue;
     }
-    const string sourceSchema = "pocket_csv_sources";
-    context.RegisterStreamingTable(sourceSchema, name, provider);
-    var table = QuoteIdentifier(name);
-    var scanColumn = QuoteIdentifier(hive ? partitionColumns[0] : columns[0][0]);
-    // Arrow .NET 23 cannot export an empty schema over the C Stream interface.
-    // Keep one column in the scan even when SQL projects only a row count.
-    using var view = context.Sql($"""
-        CREATE VIEW {table} AS
-        SELECT * FROM {sourceSchema}.{table}
-        WHERE COALESCE(LENGTH(CAST({scanColumn} AS VARCHAR)), 0) >= 0
-        """);
+    provider.Register(context, name);
 }
 
 if (context is null)
@@ -71,8 +73,6 @@ if (context is null)
 using var result = context.Sql(await File.ReadAllTextAsync(args[0]));
 result.Show(20);
 return 0;
-
-static string QuoteIdentifier(string name) => $"\"{name.Replace("\"", "\"\"")}\"";
 
 static int Usage()
 {

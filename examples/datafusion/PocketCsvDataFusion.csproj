@@ -8,9 +8,7 @@
     <DataFusionRuntimeIdentifier Condition="'$(RuntimeIdentifier)' != ''">$(RuntimeIdentifier)</DataFusionRuntimeIdentifier>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="Apache.DataFusion" Version="$(DataFusionVersion)" />
     <PackageReference Include="Apache.DataFusion.Native.$(DataFusionRuntimeIdentifier)" Version="$(DataFusionVersion)" />
-    <ProjectReference Include="../../PocketCsvReader.Arrow/PocketCsvReader.Arrow.csproj" />
-    <ProjectReference Include="../../PocketCsvReader.Indexing/PocketCsvReader.Indexing.csproj" />
+    <ProjectReference Include="../../PocketCsvReader.DataFusion/PocketCsvReader.DataFusion.csproj" />
   </ItemGroup>
 </Project>
