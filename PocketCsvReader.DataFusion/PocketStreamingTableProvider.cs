@@ -37,6 +37,9 @@ public abstract class PocketStreamingTableProvider : StreamingTableProvider
     public sealed override IArrowArrayStream Scan(StreamingTableScanRequest request)
     {
         ArgumentNullException.ThrowIfNull(request);
+        if (!SupportsPushdown)
+            return OpenScan(StreamingTableScanRequest.Empty, Schema);
+
         var outputSchema = request.HasProjection
             ? new Schema(request.Projection.Select(Schema.GetFieldByName), Schema.Metadata)
             : Schema;

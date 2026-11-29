@@ -43,6 +43,41 @@ For Hive-style input, set `HiveRoot` and `PartitionColumns` in place of `Filenam
 
 To adapt another reader, derive from `PocketStreamingTableProvider`, expose its Arrow schema, and implement `OpenScan` to return a fresh `IArrowArrayStream`. DataFusion evaluates filters and projections when the provider uses the base class's default pushdown behavior.
 
+## Query fixed-width files from C#
+
+Provide a typed `FixedWidthReader` and a list of paths. The provider derives its SQL schema from the configured field names and types before opening the data files. For headered files, use field names that match the header.
+
+```csharp
+using Apache.DataFusion;
+using PocketCsvReader.DataFusion;
+using PocketCsvReader.FixedWidth.Configuration;
+
+var reader = new FixedWidthReaderBuilder()
+    .WithLineTerminator("\n")
+    .WithField("id", offset: 0, width: 3)
+    .WithField("name", offset: 3, width: 8)
+    .WithField("credits", offset: 11, width: 3)
+    .WithSchema(schema => schema.Indexed()
+        .WithField<long>()
+        .WithField<string>()
+        .WithField<long>())
+    .Build();
+
+var enrollments = new FixedWidthStreamingTableProvider(reader, ["east.txt", "west.txt"]);
+
+using var context = new SessionContext();
+enrollments.Register(context, "enrollments");
+using var query = context.Sql("""
+    SELECT name, credits
+    FROM enrollments
+    WHERE credits >= 20
+    ORDER BY credits DESC
+    """);
+query.Show(20);
+```
+
+For example, `001Ada     025` is one record. Each scan opens one file at a time and streams typed Arrow batches. DataFusion evaluates the SQL predicates. Filters explicitly configured on the fixed-width reader still run during row reads.
+
 ## Run the example
 
 Use the .NET 10 SDK. From this directory, run the command below to join two sales files with a customer table.
