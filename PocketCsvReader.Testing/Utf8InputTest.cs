@@ -847,6 +847,33 @@ public class Utf8InputTest
             Is.EqualTo(CsvFieldOffset.Quoted | CsvFieldOffset.Escaped));
     }
 
+    [TestCase('"', true, false)]
+    [TestCase('"', true, true)]
+    [TestCase('\'', false, false)]
+    [TestCase('\'', false, true)]
+    public async Task BulkQuotedPayloadPreservesSeparatorsAndQuotesAcrossRefills(char quote, bool doubling, bool asynchronous)
+    {
+        const int bufferSize = 1024;
+        var dialect = new DialectDescriptor(Header: false, LineTerminator: "\r\n", QuoteChar: quote, DoubleQuote: doubling);
+        var prefix = new string('p', bufferSize - 2);
+        var punctuation = string.Concat(Enumerable.Repeat(",東京\r\n", 400));
+        var escape = doubling ? new string(quote, 2) : string.Empty;
+        // With doubling enabled the two escape bytes land on opposite sides of the refill.
+        var bytes = Encoding.UTF8.GetBytes($"{quote}{prefix}{escape}{punctuation}{quote},tail\r\nafter,record\r\n");
+        using var reader = new CsvDataReader(new MemoryStream(bytes), Profile(CsvInputMode.Utf8Bytes, dialect, bufferSize));
+
+        Assert.That(await Read(), Is.True);
+        Assert.That(reader.GetString(0), Is.EqualTo(prefix + (doubling ? quote.ToString() : string.Empty) + punctuation));
+        Assert.That(reader.GetString(1), Is.EqualTo("tail"));
+        Assert.That(await Read(), Is.True);
+        Assert.That(reader.GetString(0), Is.EqualTo("after"));
+        Assert.That(reader.GetString(1), Is.EqualTo("record"));
+        Assert.That(await Read(), Is.False);
+
+        Task<bool> Read() => asynchronous
+            ? reader.ReadAsync(CancellationToken.None) : Task.FromResult(reader.Read());
+    }
+
     private sealed class BufferRecordingStream(byte[] data) : MemoryStream(data)
     {
         public byte[]? InputBuffer { get; private set; }
