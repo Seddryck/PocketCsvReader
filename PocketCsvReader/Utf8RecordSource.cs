@@ -20,6 +20,7 @@ internal sealed class Utf8RecordSource : IRecordSource<CsvProfile>, IPositionSou
     private readonly Utf8FieldBuffer _decodedFields = new();
     private readonly SearchValues<byte> _syntax;
     private readonly CsvBlockScanner<byte>? _blockScanner;
+    private readonly byte? _bulkQuote;
     private readonly PositionTracker? _positionTracker;
     private FieldEscaper? _fieldEscaper;
     private byte[]? _spill;
@@ -48,6 +49,9 @@ internal sealed class Utf8RecordSource : IRecordSource<CsvProfile>, IPositionSou
             throw new ArgumentOutOfRangeException(nameof(profile), "Buffer size must be positive.");
         _input = ArrayPool<byte>.Shared.Rent(_readSize);
         _blockScanner = CsvBlockScanner<byte>.Create(dialect, _readSize);
+        // These dialects have no explicit escape inside a quoted field.
+        if (_blockScanner is not null && dialect.QuoteChar is { } quote)
+            _bulkQuote = (byte)quote;
     }
 
     public static bool Supports(CsvProfile profile)
@@ -252,13 +256,18 @@ internal sealed class Utf8RecordSource : IRecordSource<CsvProfile>, IPositionSou
                 throw new InvalidDataException($"Invalid byte '{value}' at position {position + offset}.");
             }
             position++;
-            if (state == ParserState.Continue && !_syntax.Contains(value))
+            if (state == ParserState.Continue)
             {
-                // The first payload byte establishes or resumes the value state.
-                // Further bytes without CSV syntax cannot change that state.
-                // Skip them in bulk, including opaque multibyte UTF-8 text.
                 var remaining = input[position..];
-                int run = remaining.IndexOfAny(_syntax);
+                int run = 0;
+                // After opening or resuming a quoted value, only another
+                // quote can change its state. Parse each quote in the grammar
+                // so a doubled pair or closing quote can straddle a refill.
+                if (_bulkQuote is byte quote && (value == quote || (position == 1 && _spilledLength != 0))
+                    && _parser.Result.Value is { WasQuoted: true, IsComplete: false })
+                    run = remaining.IndexOf(quote);
+                else if (!_syntax.Contains(value))
+                    run = remaining.IndexOfAny(_syntax);
                 position += run < 0 ? remaining.Length : run;
             }
             if (state is ParserState.Field or ParserState.Record or ParserState.Header)
