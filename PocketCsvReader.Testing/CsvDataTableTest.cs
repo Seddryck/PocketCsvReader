@@ -12,6 +12,24 @@ namespace PocketCsvReader.Testing;
 [TestFixture]
 public class CsvDataTableTest
 {
+    [TestCase("dimension;;measure\r\nfirst-dimension;kept;42",
+        new[] { "dimension", "field_2", "measure" }, new[] { "first-dimension", "kept", "42" })]
+    [TestCase("dimension;\r\nfirst-dimension;kept",
+        new[] { "dimension", "field_2" }, new[] { "first-dimension", "kept" })]
+    [TestCase("dimension;;field_2;field_2_2\r\nfirst-dimension;kept;42;43",
+        new[] { "dimension", "field_2_3", "field_2", "field_2_2" }, new[] { "first-dimension", "kept", "42", "43" })]
+    public void ToDataTable_WithBlankCellInSingleHeaderRow_UsesAnUnusedPositionalName(
+        string content, string[] expectedNames, string[] expectedValues)
+    {
+        using var stream = new MemoryStream(Encoding.UTF8.GetBytes(content));
+        var reader = new CsvReaderBuilder().WithDialect(d => d.WithDelimiter(';').WithHeader()).Build();
+
+        using var table = reader.ToDataTable(stream);
+
+        Assert.That(table.Columns.Cast<DataColumn>().Select(column => column.ColumnName), Is.EqualTo(expectedNames));
+        Assert.That(table.Rows[0].ItemArray, Is.EqualTo(expectedValues));
+    }
+
     [Test]
     public void ToDataTable_File_DefaultMatchesTextAndSchemaUsesConfiguredType()
     {

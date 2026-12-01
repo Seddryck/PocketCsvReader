@@ -24,7 +24,7 @@ internal static class CsvHeaders
                         var cell = header[i];
                         if (!string.IsNullOrEmpty(cell))
                             last = cell;
-                        else if (headers.Length > 1)
+                        else
                             continue;
                     }
 
@@ -35,10 +35,25 @@ internal static class CsvHeaders
             }
         }
 
+        var singleHeader = dialect.Header && headers.Length == 1;
+        HashSet<string>? usedNames = null;
         for (var i = 0; i < names.Length; i++)
         {
-            if (string.IsNullOrWhiteSpace(names[i]))
-                names[i] = $"field_{(dialect.Header ? i + 1 : i)}";
+            if (!string.IsNullOrWhiteSpace(names[i]))
+                continue;
+
+            var positionalName = $"field_{(dialect.Header ? i + 1 : i)}";
+            if (!singleHeader)
+            {
+                names[i] = positionalName;
+                continue;
+            }
+
+            usedNames ??= new HashSet<string>(names, StringComparer.Ordinal);
+            var candidate = positionalName;
+            for (var suffix = 2; !usedNames.Add(candidate); suffix++)
+                candidate = $"{positionalName}_{suffix}";
+            names[i] = candidate;
         }
 
         return names;
