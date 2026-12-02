@@ -13,27 +13,7 @@ internal static class CsvHeaders
     {
         var names = new string[headers.Max(header => header.Length)];
         if (dialect.Header)
-        {
-            foreach (var header in headers)
-            {
-                string? last = null;
-                for (var i = 0; i < names.Length; i++)
-                {
-                    if (i < header.Length)
-                    {
-                        var cell = header[i];
-                        if (!string.IsNullOrEmpty(cell))
-                            last = cell;
-                        else
-                            continue;
-                    }
-
-                    // A short row still extends its last label into omitted columns.
-                    if (last is not null)
-                        names[i] = names[i] is { } name ? string.Concat(name, dialect.HeaderJoin, last) : last;
-                }
-            }
-        }
+            ReadFieldNames(headers, names, dialect.HeaderJoin);
 
         var singleHeader = dialect.Header && headers.Length == 1;
         HashSet<string>? usedNames = null;
@@ -51,12 +31,35 @@ internal static class CsvHeaders
 
             usedNames ??= new HashSet<string>(names, StringComparer.Ordinal);
             var candidate = positionalName;
-            for (var suffix = 2; !usedNames.Add(candidate); suffix++)
-                candidate = $"{positionalName}_{suffix}";
+            var suffix = 2;
+            while (!usedNames.Add(candidate))
+                candidate = $"{positionalName}_{suffix++}";
             names[i] = candidate;
         }
 
         return names;
+    }
+
+    private static void ReadFieldNames(string?[][] headers, string[] names, string headerJoin)
+    {
+        foreach (var header in headers)
+        {
+            string? last = null;
+            for (var i = 0; i < names.Length; i++)
+            {
+                if (i < header.Length)
+                {
+                    var cell = header[i];
+                    if (string.IsNullOrEmpty(cell))
+                        continue;
+                    last = cell;
+                }
+
+                // A short row still extends its last label into omitted columns.
+                if (last is not null)
+                    names[i] = names[i] is { } name ? string.Concat(name, headerJoin, last) : last;
+            }
+        }
     }
 
     internal static string[][] ReadCore(IRecordSource<CsvProfile> source)

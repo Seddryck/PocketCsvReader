@@ -34,7 +34,6 @@ public class DynamicRowsTest
     }
 
     [TestCase("Name,Name\nAda,Grace\n")]
-    [TestCase(",field_1\nAda,Grace\n")]
     public void ToDynamic_DuplicateNamesMatchDataTableAndDisposeBeforeYield(string input)
     {
         using var tableStream = Source(input);
@@ -48,12 +47,13 @@ public class DynamicRowsTest
 
     [TestCase(false, "1,Ada\n", new[] { "field_0", "field_1" })]
     [TestCase(true, ",Name,name\n1,Ada,Grace\n", new[] { "field_1", "Name", "name" })]
+    [TestCase(true, ",field_1\n1,Ada\n", new[] { "field_1_2", "field_1" })]
     public void ToDynamic_PreservesGeneratedAndCaseDistinctNames(bool header, string input, string[] names)
     {
         using var stream = Source(input);
         var row = (IDictionary<string, object?>)Reader(header).ToDynamic(stream).Single();
         Assert.That(row.Keys, Is.EqualTo(names));
-        Assert.That(row["field_" + (header ? "1" : "0")], Is.EqualTo("1"));
+        Assert.That(row[names[0]], Is.EqualTo("1"));
     }
 
     [Test]
