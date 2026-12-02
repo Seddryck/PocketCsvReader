@@ -7,10 +7,11 @@ namespace PocketCsvReader.Testing;
 
 public class CsvRowProcessingTest
 {
-    [TestCase(1, CsvInputMode.Utf8Bytes)]
-    [TestCase(4, CsvInputMode.Utf8Bytes)]
-    [TestCase(4, CsvInputMode.DecodedChars)]
-    public async Task MapsMultilineRecordsInSourceOrderAcrossBatchBoundaries(int workers, CsvInputMode inputMode)
+    [TestCase(1, CsvInputMode.Utf8Bytes, 128)]
+    [TestCase(4, CsvInputMode.Utf8Bytes, 128)]
+    [TestCase(4, CsvInputMode.Utf8Bytes, 1024)]
+    [TestCase(4, CsvInputMode.DecodedChars, 128)]
+    public async Task MapsMultilineRecordsInSourceOrderAcrossBatchBoundaries(int workers, CsvInputMode inputMode, int bufferSize)
     {
         const int rowCount = 3000;
         var source = new StringBuilder("Id,Text\n");
@@ -20,7 +21,7 @@ public class CsvRowProcessingTest
         var reader = new CsvReaderBuilder()
             .WithDialect(x => x.WithHeader(true).WithLineTerminator("\n"))
             .WithStreamInitialization(new(InputMode: inputMode))
-            .WithParserOptimizations(new(BufferSize: 128, ReadAhead: false))
+            .WithParserOptimizations(new(BufferSize: bufferSize, ReadAhead: false))
             .WithParallelRowProcessing(workers)
             .Build();
         using var syncInput = new MemoryStream(Encoding.UTF8.GetBytes(source.ToString()));
@@ -71,6 +72,29 @@ public class CsvRowProcessingTest
         Assert.That(rows.Current, Is.Zero);
         Assert.That(() => rows.MoveNext(), Throws.TypeOf<FormatException>().With.Message.EqualTo("Failed mapping"));
         Assert.That(input.CanRead, Is.True);
+    }
+
+    [Test]
+    public void DeliversIndexedRowsBeforeAnOverwideRecord()
+    {
+        const int validRows = 500;
+        var source = new StringBuilder("Id\n");
+        for (int i = 0; i < validRows; i++)
+            source.Append(i).Append('\n');
+        source.Append("500,extra\n501\n");
+
+        var reader = CreateReader(4);
+        using var input = new MemoryStream(Encoding.UTF8.GetBytes(source.ToString()));
+        using var rows = reader.MapRows(input, row => row.GetInt32(0)).GetEnumerator();
+
+        for (int i = 0; i < validRows; i++)
+        {
+            Assert.That(rows.MoveNext(), Is.True);
+            Assert.That(rows.Current, Is.EqualTo(i));
+        }
+
+        Assert.That(() => rows.MoveNext(), Throws.TypeOf<InvalidDataException>()
+            .With.Message.EqualTo("The record 502 contains 1 more field than expected."));
     }
 
     [Test]

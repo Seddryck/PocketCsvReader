@@ -904,6 +904,36 @@ public class Utf8InputTest
             ? reader.ReadAsync(CancellationToken.None) : Task.FromResult(reader.Read());
     }
 
+    [Test]
+    public void HandedOffRowsKeepOriginalBytesAndOffsetsAcrossRefills()
+    {
+        if (!System.Runtime.Intrinsics.Vector128.IsHardwareAccelerated)
+            Assert.Ignore("The indexed scanner requires SIMD.");
+
+        using var stream = new BufferRecordingStream(Encoding.UTF8.GetBytes(string.Concat(
+            Enumerable.Range(0, 1000).Select(i => $"{i:D4},value{i:D4}\r\n"))));
+        using var parser = new Utf8RecordSource(stream, Profile(CsvInputMode.Utf8Bytes, bufferSize: 1024));
+        ICurrentRecordSource source = parser;
+        Assert.That(source.ReadCurrent().State, Is.EqualTo(RecordState.Record));
+        var inputBuffer = stream.InputBuffer;
+        using var batch = parser.TryTakeBufferedRows(fieldLimit: 2);
+        Assert.That(batch, Is.Not.Null);
+        Assert.That(batch!.Count, Is.GreaterThan(1));
+
+        while (source.ReadCurrent().State == RecordState.Record) { }
+        Assert.That(stream.InputBuffer, Is.Not.SameAs(inputBuffer));
+
+        using var decoder = new Utf8FieldBuffer();
+        for (int i = 1; i <= batch.Count; i++)
+        {
+            var record = batch.Advance(decoder);
+            Assert.That(record.TryGetUtf8(1, out var value, out _), Is.True);
+            Assert.That(MemoryMarshal.TryGetArray(value, out var segment), Is.True);
+            Assert.That(segment.Array, Is.SameAs(inputBuffer));
+            Assert.That(Encoding.UTF8.GetString(value.Span), Is.EqualTo($"value{i:D4}"));
+        }
+    }
+
     private sealed class BufferRecordingStream(byte[] data) : MemoryStream(data)
     {
         public byte[]? InputBuffer { get; private set; }
