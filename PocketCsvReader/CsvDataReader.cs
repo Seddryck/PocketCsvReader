@@ -46,6 +46,14 @@ public partial class CsvDataReader : BaseDataReader<CsvProfile>, IUtf8DataRecord
             && profile.Parsers is null && profile.Projection is null && !HasRowNumber;
     }
 
+    internal CsvDataReader(CsvPartitionStream stream, CsvProfile profile)
+        : base(profile, CreateStringMapper(profile), () => new Utf8RecordSource(stream, profile), ownedTextReader: null)
+    {
+        (_rowNumberOptions, _rowNumberRecord) = CreateRowNumber(profile);
+        _hasNoSpecialSequences = profile.Schema is null && profile.Resource?.Sequences is not { IsEmpty: false };
+        _hasPlainFieldAccess = _hasNoSpecialSequences && profile.Parsers is null && profile.Projection is null && !HasRowNumber;
+    }
+
     private static StringMapper CreateStringMapper(CsvProfile profile)
         => new(profile.ParserOptimizations.PoolString, profile.ParserOptimizations.PoolStringLastValueHint,
             profile.ParserOptimizations.PoolDecodedStrings);
