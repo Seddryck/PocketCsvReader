@@ -516,6 +516,36 @@ public class Utf8InputTest
         Assert.That(reader.GetString(0), Is.EqualTo("a\"b"));
     }
 
+    [TestCase(true)]
+    [TestCase(false)]
+    public void NativeStringPoolUsesLogicalEscapedTextWithoutOverwritingBorrowedSpans(bool unescape)
+    {
+        var profile = Profile(CsvInputMode.Utf8Bytes);
+        profile.ParserOptimizations = profile.ParserOptimizations with { PoolUtf8Strings = true, UnescapeChars = unescape };
+        using var reader = new CsvDataReader(new MemoryStream(
+            Encoding.UTF8.GetBytes("\"é\"\"one\",\"東京\"\"two\"\r\nsecond,\"é\"\"one\"\r\n")), profile);
+
+        Assert.That(reader.Read(), Is.True);
+        Assert.That(reader.TryGetUtf8Span(0, out var first), Is.True);
+        var other = reader.GetString(1);
+        Assert.That(other, Is.EqualTo(unescape ? "東京\"two" : "東京\"\"two"));
+        Assert.That(Encoding.UTF8.GetString(first), Is.EqualTo(unescape ? "é\"one" : "é\"\"one"));
+        var pooled = reader.GetDecodedString(0);
+        Assert.That(pooled, Is.EqualTo(Encoding.UTF8.GetString(first)));
+        Assert.That(reader.Read(), Is.True);
+        Assert.That(reader.GetString(1), Is.SameAs(pooled));
+    }
+
+    [TestCase(true)]
+    [TestCase(false)]
+    public void EscapedStringsPreserveReplacementDecoding(bool pool)
+    {
+        byte[] csv = [(byte)'"', 0xE2, (byte)'"', (byte)'"', 0x82, (byte)'"', (byte)'\r', (byte)'\n'];
+        var profile = Profile(CsvInputMode.Utf8Bytes);
+        profile.ParserOptimizations = profile.ParserOptimizations with { PoolUtf8Strings = pool };
+        Assert.That(Read(csv, profile), Is.EqualTo(Read(csv, Profile(CsvInputMode.DecodedChars))));
+    }
+
     [Test]
     public void DirectStringDecodingHonorsCustomPoolsAndUnescaping()
     {

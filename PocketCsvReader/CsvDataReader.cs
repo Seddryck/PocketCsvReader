@@ -13,6 +13,7 @@ public partial class CsvDataReader : BaseDataReader<CsvProfile>, IUtf8DataRecord
     private readonly RowNumberOptions? _rowNumberOptions;
     private readonly RowNumberRecord? _rowNumberRecord;
     private readonly bool _hasNoSpecialSequences;
+    private readonly bool _hasPlainFieldAccess;
     private Utf8StringPool? _utf8StringPool;
     private static readonly FieldDescriptor RowNumberField = new(typeof(int), DataSourceTypeName: "integer");
     private static readonly FieldDescriptor UndeclaredField = new(typeof(string));
@@ -31,6 +32,8 @@ public partial class CsvDataReader : BaseDataReader<CsvProfile>, IUtf8DataRecord
     {
         (_rowNumberOptions, _rowNumberRecord) = CreateRowNumber(profile);
         _hasNoSpecialSequences = profile.Schema is null && profile.Resource?.Sequences is not { IsEmpty: false };
+        _hasPlainFieldAccess = _hasNoSpecialSequences && GetType() == typeof(CsvDataReader)
+            && profile.Parsers is null && profile.Projection is null && !HasRowNumber;
     }
 
     internal CsvDataReader(TextReader reader, CsvProfile profile, bool leaveOpen)
@@ -39,6 +42,8 @@ public partial class CsvDataReader : BaseDataReader<CsvProfile>, IUtf8DataRecord
     {
         (_rowNumberOptions, _rowNumberRecord) = CreateRowNumber(profile);
         _hasNoSpecialSequences = profile.Schema is null && profile.Resource?.Sequences is not { IsEmpty: false };
+        _hasPlainFieldAccess = _hasNoSpecialSequences && GetType() == typeof(CsvDataReader)
+            && profile.Parsers is null && profile.Projection is null && !HasRowNumber;
     }
 
     private static StringMapper CreateStringMapper(CsvProfile profile)
@@ -160,9 +165,9 @@ public partial class CsvDataReader : BaseDataReader<CsvProfile>, IUtf8DataRecord
         return true;
     }
 
-    private ReadOnlySpan<byte> UnescapeUtf8(ReadOnlySpan<byte> value)
-        => RecordSource is Utf8RecordSource source ? source.Unescape(value)
-            : _batchRowDecoder!.Unescape(value, _batchFieldEscaper ??= new(Profile));
+    private ReadOnlySpan<byte> UnescapeUtf8(ReadOnlySpan<byte> value, bool forString = false)
+        => RecordSource is Utf8RecordSource source ? source.Unescape(value, forString)
+            : _batchRowDecoder!.Unescape(value, _batchFieldEscaper ??= new(Profile), forString);
 
     private bool CanBorrowUtf8Text(int ordinal)
         => IsSourceTextColumn(ordinal) && HasUntransformedText(ordinal);
@@ -190,30 +195,55 @@ public partial class CsvDataReader : BaseDataReader<CsvProfile>, IUtf8DataRecord
         return Profile.Schema is null && options.PoolString is null;
     }
 
+    public override string GetString(int i)
+        => _hasPlainFieldAccess && HasActiveRecord ? GetDecodedString(i) : base.GetString(i);
+
     private protected override bool TryGetDirectString(int i, out string value)
     {
         value = null!;
         // Derived readers may override GetValueOrThrow to transform strings.
         if (GetType() != typeof(CsvDataReader)) return false;
-        // ASCII can decode directly into the returned string. Multibyte text
-        // uses the pooled char cache to avoid GetString's separate UTF-8
-        // character-count pass, and to reuse decoding for repeated access.
-        if (Profile.ParserOptimizations.PoolString is not null || Profile.Schema is not null
-            || Profile.Resource?.Sequences is { IsEmpty: false }
-            || (HasRowNumber && i == 0) || !TryGetCsvUtf8(i, out var bytes, out var isEscaped)
-            || (Profile.ParserOptimizations.UnescapeChars && isEscaped))
+        var options = Profile.ParserOptimizations;
+        if (!_hasNoSpecialSequences || options.PoolString is not null
+            || (HasRowNumber && i == 0) || !TryGetCsvUtf8(i, out var bytes, out var isEscaped))
             return false;
 
-        if (Profile.ParserOptimizations.PoolUtf8Strings)
+        var text = bytes.Span;
+        bool unescape = isEscaped && options.UnescapeChars;
+        if (unescape)
         {
-            value = (_utf8StringPool ??= new()).GetString(i, bytes.Span);
+            // Keep replacement decoding in its original order for malformed UTF-8.
+            // A configured character mapper can also change the logical value.
+            if (!StringMapper.UsesDefaultPool || !IsValidUtf8(text))
+                return false;
+            text = UnescapeUtf8(text, forString: true);
+        }
+
+        if (options.PoolUtf8Strings)
+        {
+            value = (_utf8StringPool ??= new()).GetString(i, text);
             return true;
         }
 
-        if (!Ascii.IsValid(bytes.Span))
+        if ((!StringMapper.UsesDefaultPool || StringMapper.HasDecodedPool)
+            && (unescape || !Ascii.IsValid(text)))
             return false;
-        value = Encoding.UTF8.GetString(bytes.Span);
+
+        value = Encoding.UTF8.GetString(text);
         return true;
+    }
+
+    private protected override bool TryGetTypedValue<T>(int i, out T value)
+    {
+        if (!_hasPlainFieldAccess)
+            return base.TryGetTypedValue(i, out value);
+
+        value = default!;
+        return RowFilters.Count == 0
+            && DefaultUtf8Parsers.For<T>.Parser is { } parser
+            && TryGetCurrentUtf8(i, out var bytes, out var escaped)
+            && !escaped
+            && DefaultUtf8Parsers.TryParse(bytes.Span, parser, out value);
     }
 
     private protected override bool TryGetDirectValue<T>(int i, out T value)

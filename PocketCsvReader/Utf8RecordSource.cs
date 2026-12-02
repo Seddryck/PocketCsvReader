@@ -64,8 +64,8 @@ internal sealed class Utf8RecordSource : IRecordSource<CsvProfile>, IPositionSou
             && profile.BadDataPolicy is null;
     }
 
-    internal ReadOnlySpan<byte> Unescape(ReadOnlySpan<byte> value)
-        => _decodedFields.Unescape(value, _fieldEscaper ??= new(Profile));
+    internal ReadOnlySpan<byte> Unescape(ReadOnlySpan<byte> value, bool forString)
+        => _decodedFields.Unescape(value, _fieldEscaper ??= new(Profile), forString);
 
     public bool IsEndOfFile(out RecordSpan record, out RecordState recordState)
     {

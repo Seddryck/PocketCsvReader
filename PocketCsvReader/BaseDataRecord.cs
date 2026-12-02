@@ -159,7 +159,7 @@ public abstract class BaseDataRecord<TProfile> : BaseRawRecord<TProfile>, IDataR
 
     protected T GetTemporal<T>(int i)
     {
-        if (TryGetComputedValue<T>(i, out var direct) || (RowFilters.Count == 0 && TryGetDirectValue<T>(i, out direct)))
+        if (TryGetTypedValue<T>(i, out var direct))
             return direct;
         if (TryReadNullDefault<T>(i, out var fallback))
             return fallback;
@@ -188,7 +188,7 @@ public abstract class BaseDataRecord<TProfile> : BaseRawRecord<TProfile>, IDataR
 
     public Guid GetGuid(int i)
     {
-        if (TryGetComputedValue<Guid>(i, out var direct) || (RowFilters.Count == 0 && TryGetDirectValue<Guid>(i, out direct)))
+        if (TryGetTypedValue<Guid>(i, out var direct))
             return direct;
         if (TryReadNullDefault<Guid>(i, out var fallback))
             return fallback;
@@ -226,7 +226,7 @@ public abstract class BaseDataRecord<TProfile> : BaseRawRecord<TProfile>, IDataR
 
     protected T GetNumeric<T>(int i)
     {
-        if (TryGetComputedValue<T>(i, out var direct) || (RowFilters.Count == 0 && TryGetDirectValue<T>(i, out direct))) return direct;
+        if (TryGetTypedValue<T>(i, out var direct)) return direct;
         if (TryReadNullDefault<T>(i, out var fallback))
             return fallback;
         try
@@ -250,6 +250,9 @@ public abstract class BaseDataRecord<TProfile> : BaseRawRecord<TProfile>, IDataR
             throw ex.InnerException!;
         }
     }
+
+    private protected virtual bool TryGetTypedValue<T>(int i, out T value)
+        => TryGetComputedValue(i, out value) || (RowFilters.Count == 0 && TryGetDirectValue(i, out value));
 
     private protected virtual bool TryGetComputedValue<T>(int i, out T value)
     {
@@ -527,7 +530,7 @@ public abstract class BaseDataRecord<TProfile> : BaseRawRecord<TProfile>, IDataR
 
     public T GetFieldValue<T>(int i)
     {
-        if (TryGetComputedValue<T>(i, out var direct) || (RowFilters.Count == 0 && TryGetDirectValue<T>(i, out direct))) return direct;
+        if (TryGetTypedValue<T>(i, out var direct)) return direct;
         if (TryReadNullDefault<T>(i, out var fallback))
             return fallback;
         bool hasNullMemoryField = false;
