@@ -91,7 +91,7 @@ foreach (var entry in csv.MapPartitionedRows("events.csv", row => (Id: row.GetIn
     Console.WriteLine(entry);
 ```
 
-Boundary discovery reads through the final split point before yielding rows. This adds startup work, so compare time to first row as well as total elapsed time. The callback and any custom parsers it invokes must be thread-safe. Each callback receives only the current record and should return an owned value.
+For an unquoted dialect with a single header record or no header, the reader probes around each nominal byte split concurrently and finds the next record terminator. Long records can reduce the number of usable splits. For quoted input and multiple header rows, boundary discovery reads through the final split before yielding rows. The callback and any custom parsers it invokes must be thread-safe. Each callback receives only the current record and should return an owned value.
 
 These methods use a sequential reader for other encodings, compression, row filters, skip/take windows, row numbering, position tracking, and dialects requiring features such as comments or explicit escape characters. Forward-only streams use the existing stream mapping APIs.
 
