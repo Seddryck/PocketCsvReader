@@ -278,9 +278,11 @@ public abstract partial class BaseDataReader<TProfile> : BaseDataRecord<TProfile
         ResetRowValues();
     }
 
+    private protected void ActivateBufferedRow() => _hasCurrentRecord = true;
+
     private protected bool AcceptBufferedRow()
     {
-        _hasCurrentRecord = true;
+        ActivateBufferedRow();
         return AcceptCurrentRow() && Window?.Accept() != false;
     }
 

@@ -90,6 +90,7 @@ namespace PocketCsvReader
                 Projection = profile.Projection,
                 RowNumber = profile.RowNumber,
                 BatchParallelism = profile.BatchParallelism,
+                RowParallelism = profile.RowParallelism,
                 PreserveBatchInputOrder = profile.PreserveBatchInputOrder
             };
         }
@@ -228,8 +229,7 @@ namespace PocketCsvReader
             IEnumerable<T> ReadObjects(string path, SpanMapper<T>? mapper)
             {
                 using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, BufferSize);
-                using var reader = new CsvObjectReader<T>(stream, Profile, mapper);
-                foreach (var value in reader.Read())
+                foreach (var value in To(stream, mapper))
                     yield return value;
             }
         }
@@ -256,7 +256,9 @@ namespace PocketCsvReader
         public IEnumerable<T> To<T>(Stream stream, SpanMapper<T>? spanMapper = null)
         {
             ArgumentNullException.ThrowIfNull(stream);
-            return ReadObjects(stream, spanMapper);
+            return CanProcessRowsInParallel
+                ? MapStreamRows(stream, CreateObjectMapper(spanMapper), default)
+                : ReadObjects(stream, spanMapper);
 
             IEnumerable<T> ReadObjects(Stream source, SpanMapper<T>? mapper)
             {
@@ -290,13 +292,8 @@ namespace PocketCsvReader
             CheckFileExists(filename);
             await using var stream = new FileStream(
                 filename, FileMode.Open, FileAccess.Read, FileShare.Read, BufferSize, useAsync: true);
-            await using var reader = new CsvDataReader(stream, Profile, leaveOpen: true);
-            var mapper = spanMapper ?? new SpanMapper<T>(new SpanObjectBuilder<T>().Instantiate);
-
-            while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
-            {
-                yield return reader.MapCurrent(mapper, defaultMapper: spanMapper is null);
-            }
+            await foreach (var value in ToAsync(stream, spanMapper, cancellationToken).ConfigureAwait(false))
+                yield return value;
         }
 
         /// <summary>
@@ -315,18 +312,23 @@ namespace PocketCsvReader
         /// The caller retains ownership of <paramref name="stream"/>. The stream is not closed when
         /// enumeration completes, is cancelled, fails, or the enumerator is disposed.
         /// </remarks>
-        public async IAsyncEnumerable<T> ToAsync<T>(
+        public IAsyncEnumerable<T> ToAsync<T>(
             Stream stream,
             SpanMapper<T>? spanMapper = null,
-            [EnumeratorCancellation] CancellationToken cancellationToken = default)
+            CancellationToken cancellationToken = default)
         {
             ArgumentNullException.ThrowIfNull(stream);
-            await using var reader = new CsvDataReader(stream, Profile, leaveOpen: true);
-            var mapper = spanMapper ?? new SpanMapper<T>(new SpanObjectBuilder<T>().Instantiate);
+            return CanProcessRowsInParallel
+                ? MapStreamRowsAsync(stream, CreateObjectMapper(spanMapper), cancellationToken)
+                : ReadObjects(stream, spanMapper, cancellationToken);
 
-            while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+            async IAsyncEnumerable<T> ReadObjects(Stream source, SpanMapper<T>? spanMapper,
+                [EnumeratorCancellation] CancellationToken token)
             {
-                yield return reader.MapCurrent(mapper, defaultMapper: spanMapper is null);
+                await using var reader = new CsvDataReader(source, Profile, leaveOpen: true);
+                var mapper = spanMapper ?? new SpanObjectBuilder<T>().Instantiate;
+                while (await reader.ReadAsync(token).ConfigureAwait(false))
+                    yield return reader.MapCurrent(mapper, defaultMapper: spanMapper is null);
             }
         }
     }

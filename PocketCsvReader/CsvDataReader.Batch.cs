@@ -84,6 +84,19 @@ public partial class CsvDataReader
         return AcceptBufferedRow();
     }
 
+    internal BufferedCsvRow CopyAcceptedRow(CsvBatchStorage storage)
+        => new(CopyCurrentCsvRecord(storage, selectedOrdinals: null, out _), RowCount, CurrentRowNumber);
+
+    internal void LoadAcceptedRow(BufferedCsvRow row, CsvBatchStorage storage, Utf8FieldBuffer decoder)
+    {
+        PrepareBufferedRow();
+        _batchRowDecoder = row.Record.Utf8 ? decoder : null;
+        RowCount = row.RowCount;
+        CurrentRowNumber = row.RowNumber;
+        SetRecord(storage.Borrow(row.Record, decoder), copyMetadataOnMaterialization: true);
+        ActivateBufferedRow();
+    }
+
     internal void ClearBatchRow()
     {
         PrepareBufferedRow();
@@ -92,3 +105,4 @@ public partial class CsvDataReader
 }
 
 internal readonly record struct CsvParallelRow(CsvBatchRecord Record, CsvRowSource Source, int RowCount, int SourceFieldCount);
+internal readonly record struct BufferedCsvRow(CsvBatchRecord Record, int RowCount, int RowNumber);
