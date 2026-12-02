@@ -177,13 +177,15 @@ public partial class CsvReader
             while (true)
             {
                 token.ThrowIfCancellationRequested();
-                if (!(useAsync ? await reader.ReadAsync(token).ConfigureAwait(false) : reader.Read()))
-                    break;
+                bool hasRow = useAsync ? await reader.ReadAsync(token).ConfigureAwait(false) : reader.Read();
                 if (first)
                 {
+                    // A long header can occupy the entire first range.
                     headers.TrySetResult(reader.SourceHeaders);
                     first = false;
                 }
+                if (!hasRow)
+                    break;
 
                 values ??= new T[batchSize];
                 values[count] = map(reader);

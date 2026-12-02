@@ -9,6 +9,7 @@ namespace PocketCsvReader;
 internal sealed class CsvFilePartitions
 {
     private const int ScanBufferSize = 64 * 1024;
+    private const int ProbeBufferSize = 4 * 1024;
     private readonly long _length;
     private readonly int _degree;
     private readonly byte _delimiter;
@@ -61,19 +62,27 @@ internal sealed class CsvFilePartitions
         if (length == 0)
             return null;
 
-        var buffer = ArrayPool<byte>.Shared.Rent(ScanBufferSize);
+        bool useLocalProbes = dialect.QuoteChar is null && (!dialect.Header || dialect.HeaderRows is [1]);
+        int initialSize = useLocalProbes ? 4 : ScanBufferSize;
+        var buffer = ArrayPool<byte>.Shared.Rent(initialSize);
         try
         {
             // Fill the prefix before checking the BOM, even if an OS read is short.
             int count = 0;
             while (count < Math.Min(length, 4))
             {
-                count += await ReadAsync(file, buffer.AsMemory(count, (int)Math.Min(length, ScanBufferSize) - count),
+                count += await ReadAsync(file, buffer.AsMemory(count, (int)Math.Min(length, initialSize) - count),
                     count, useAsync, token).ConfigureAwait(false);
             }
             int bom = Utf8PreambleLength(buffer.AsSpan(0, count));
             if (bom < 0)
                 return null;
+
+            if (useLocalProbes)
+            {
+                return await FindUnquotedAsync(file, bom, length, degree, dialect.LineTerminator == "\r\n",
+                    useAsync, token).ConfigureAwait(false);
+            }
 
             var planner = new CsvFilePartitions(length, degree, dialect);
             planner._bounds.Add(bom);
@@ -98,6 +107,77 @@ internal sealed class CsvFilePartitions
         {
             ArrayPool<byte>.Shared.Return(buffer);
         }
+    }
+
+    private static async ValueTask<List<long>?> FindUnquotedAsync(SafeFileHandle file, long start, long end,
+        int degree, bool crlf, bool useAsync, CancellationToken token)
+    {
+        int count = (int)Math.Min(degree, end - start);
+        if (count < 2)
+            return null;
+
+        long size = (end - start) / count;
+        var splits = new long[count - 1];
+        var parallel = new ParallelOptions { MaxDegreeOfParallelism = count - 1, CancellationToken = token };
+        await Parallel.ForAsync(1, count, parallel, async (index, cancellation) =>
+        {
+            long nominal = start + (size * index);
+            long limit = index == count - 1 ? end : nominal + size;
+            splits[index - 1] = await ProbeUnquotedAsync(file, nominal, limit, crlf, useAsync, cancellation)
+                .ConfigureAwait(false);
+        }).ConfigureAwait(false);
+
+        var bounds = new List<long> { start };
+        foreach (long split in splits)
+        {
+            // A long record can cover an entire nominal range. Omit an
+            // unavailable split and coalesce probes that hit the same delimiter.
+            if (split > bounds[^1] && split < end)
+                bounds.Add(split);
+        }
+
+        bounds.Add(end);
+        return bounds;
+    }
+
+    private static async ValueTask<long> ProbeUnquotedAsync(SafeFileHandle file, long nominal, long limit,
+        bool crlf, bool useAsync, CancellationToken token)
+    {
+        // Include a full terminator before the nominal cut so a cut on either half of a
+        // CRLF, or immediately after LF, cannot drop a complete record.
+        long offset = Math.Max(0, nominal - (crlf ? 2 : 1));
+        byte previous = 0;
+        var buffer = ArrayPool<byte>.Shared.Rent(ProbeBufferSize);
+        try
+        {
+            while (offset < limit)
+            {
+                int count = await ReadAsync(file, buffer.AsMemory(0, (int)Math.Min(limit - offset, ProbeBufferSize)),
+                    offset, useAsync, token).ConfigureAwait(false);
+                int terminator = FindTerminator(buffer.AsSpan(0, count), previous, crlf);
+                if (terminator >= 0)
+                    return offset + terminator + 1;
+                previous = buffer[count - 1];
+                offset += count;
+            }
+
+            return 0;
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(buffer);
+        }
+    }
+
+    private static int FindTerminator(ReadOnlySpan<byte> input, byte previous, bool crlf)
+    {
+        if (!crlf)
+            return input.IndexOf((byte)'\n');
+
+        if (previous == (byte)'\r' && input[0] == (byte)'\n')
+            return 0;
+        int relative = input.IndexOf("\r\n"u8);
+        return relative < 0 ? -1 : relative + 1;
     }
 
     private static int Utf8PreambleLength(ReadOnlySpan<byte> prefix)

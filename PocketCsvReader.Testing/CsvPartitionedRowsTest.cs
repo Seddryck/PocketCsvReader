@@ -68,6 +68,101 @@ public class CsvPartitionedRowsTest
         }
     }
 
+    [TestCase("\r\n", false)]
+    [TestCase("\n", true)]
+    public async Task UnquotedReadersAlignLocalSplitsAndKeepRowsInOrder(string terminator, bool useAsync)
+    {
+        const int rowCount = 4000;
+        var source = new StringBuilder("Id,Value").Append(terminator);
+        for (int i = 0; i < rowCount; i++)
+        {
+            source.Append(i).Append(",raw\"quoteé");
+            if (i != rowCount - 1)
+                source.Append(terminator);
+        }
+
+        string path = Path.GetTempFileName();
+        try
+        {
+            File.WriteAllText(path, source.ToString(), new UTF8Encoding(encoderShouldEmitUTF8Identifier: true));
+            var reader = new CsvReaderBuilder().WithDialect(new DialectDescriptor(
+                LineTerminator: terminator, QuoteChar: null)).Build();
+            var cursors = new ConcurrentDictionary<IDataRecord, byte>(ReferenceEqualityComparer.Instance);
+            var results = new List<(int, string)>(rowCount);
+            if (useAsync)
+            {
+                await foreach (var row in reader.MapPartitionedRowsAsync(path, ReadRow))
+                    results.Add(row);
+            }
+            else
+            {
+                results.AddRange(reader.MapPartitionedRows(path, ReadRow));
+            }
+
+            Assert.That(results, Is.EqualTo(Enumerable.Range(0, rowCount).Select(i => (i, "raw\"quoteé"))));
+            Assert.That(cursors.Count, Is.EqualTo(4));
+
+            (int, string) ReadRow(IDataRecord row)
+            {
+                cursors.TryAdd(row, 0);
+                return (row.GetInt32(row.GetOrdinal("Id")), row.GetString(row.GetOrdinal("Value")));
+            }
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Test]
+    public void UnquotedProbeRecognizesCrLfAcrossItsBufferBoundary()
+    {
+        // The first quarter is at 10,000. Its 4 KiB probe starts two bytes
+        // earlier and ends on the CR of the first record terminator.
+        var first = new string('a', 14_093);
+        var second = new string('b', 10_000);
+        var last = new string('c', 40_000 - first.Length - second.Length - 4);
+        string path = Path.GetTempFileName();
+        try
+        {
+            File.WriteAllText(path, first + "\r\n" + second + "\r\n" + last);
+            var reader = new CsvReaderBuilder().WithDialect(new DialectDescriptor(
+                Header: false, QuoteChar: null)).Build();
+            var cursors = new ConcurrentDictionary<IDataRecord, byte>(ReferenceEqualityComparer.Instance);
+            var records = reader.MapPartitionedRows(path, row =>
+            {
+                cursors.TryAdd(row, 0);
+                return row.GetString(0);
+            }).ToArray();
+
+            Assert.That(records, Is.EqualTo(new[] { first, second, last }));
+            Assert.That(cursors.Count, Is.EqualTo(3));
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Test]
+    public void UnquotedFirstPartitionCanContainOnlyTheHeader()
+    {
+        string header = new('h', 70_000);
+        string path = Path.GetTempFileName();
+        try
+        {
+            File.WriteAllText(path, header + "\n0\n1\n2");
+            var reader = new CsvReaderBuilder().WithDialect(new DialectDescriptor(
+                LineTerminator: "\n", QuoteChar: null)).Build();
+            Assert.That(reader.MapPartitionedRows(path, row => row.GetInt32(row.GetOrdinal(header))),
+                Is.EqualTo(new[] { 0, 1, 2 }));
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
     [Test]
     public void KeepsLiteralUtf8PreamblesAtPartitionStartsInHeaderlessFiles()
     {
