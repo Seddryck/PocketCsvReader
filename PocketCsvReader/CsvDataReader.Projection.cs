@@ -74,8 +74,7 @@ public partial class CsvDataReader
 
     private bool TryGetCsvUtf8(int i, out ReadOnlyMemory<byte> bytes, out bool isEscaped)
     {
-        // Derived readers can override the visible field count.
-        if (_projectedOrdinals is null && !HasRowNumber && GetType() == typeof(CsvDataReader))
+        if (_projectedOrdinals is null && !HasRowNumber)
             return TryGetCurrentUtf8(i, out bytes, out isEscaped);
 
         if (HasCurrentFields && (uint)i < (uint)FieldCount)

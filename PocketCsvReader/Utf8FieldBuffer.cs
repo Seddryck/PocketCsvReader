@@ -11,6 +11,7 @@ internal sealed class Utf8FieldBuffer : IDisposable
     public FieldMetadataBuffer PublishedFields { get; } = new();
     private char[]? _characters;
     private byte[]? _unescaped;
+    private byte[]? _unescapedString;
     private int[]? _lengths;
     private int _byteLength;
     private int _fieldCount;
@@ -45,16 +46,18 @@ internal sealed class Utf8FieldBuffer : IDisposable
         return _characters.AsMemory(field.Start, length);
     }
 
-    public ReadOnlySpan<byte> Unescape(ReadOnlySpan<byte> value, FieldEscaper escaper)
+    public ReadOnlySpan<byte> Unescape(ReadOnlySpan<byte> value, FieldEscaper escaper, bool forString)
     {
-        // Only one escaped UTF-8 view is borrowed at a time.
-        if (_unescaped is null || _unescaped.Length < value.Length)
+        // String access must not overwrite an outstanding TryGetUtf8Span view.
+        ref var scratch = ref (forString ? ref _unescapedString : ref _unescaped);
+        if (scratch is null || scratch.Length < value.Length)
         {
             var buffer = ArrayPool<byte>.Shared.Rent(value.Length);
-            if (_unescaped is not null) ArrayPool<byte>.Shared.Return(_unescaped);
-            _unescaped = buffer;
+            if (scratch is not null) ArrayPool<byte>.Shared.Return(scratch);
+            scratch = buffer;
         }
-        return _unescaped.AsSpan(0, escaper.UnescapeUtf8(value, _unescaped));
+
+        return scratch.AsSpan(0, escaper.UnescapeUtf8(value, scratch));
     }
 
     public void Dispose()
@@ -64,6 +67,8 @@ internal sealed class Utf8FieldBuffer : IDisposable
         if (_unescaped is not null) ArrayPool<byte>.Shared.Return(_unescaped);
         _characters = null;
         _lengths = null;
+        if (_unescapedString is not null) ArrayPool<byte>.Shared.Return(_unescapedString);
         _unescaped = null;
+        _unescapedString = null;
     }
 }
