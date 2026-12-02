@@ -198,21 +198,29 @@ public partial class CsvDataReader : BaseDataReader<CsvProfile>, IUtf8DataRecord
         // ASCII can decode directly into the returned string. Multibyte text
         // uses the pooled char cache to avoid GetString's separate UTF-8
         // character-count pass, and to reuse decoding for repeated access.
-        if (Profile.ParserOptimizations.PoolString is not null || Profile.Schema is not null
-            || Profile.Resource?.Sequences is { IsEmpty: false }
+        var options = Profile.ParserOptimizations;
+        if (!_hasNoSpecialSequences || options.PoolString is not null
             || (HasRowNumber && i == 0) || !TryGetCsvUtf8(i, out var bytes, out var isEscaped)
-            || (Profile.ParserOptimizations.UnescapeChars && isEscaped))
+            || (options.UnescapeChars && isEscaped))
             return false;
 
-        if (Profile.ParserOptimizations.PoolUtf8Strings)
+        // A present empty field needs neither decoding nor a string pool.
+        if (bytes.IsEmpty)
         {
-            value = (_utf8StringPool ??= new()).GetString(i, bytes.Span);
+            value = string.Empty;
             return true;
         }
 
-        if (!Ascii.IsValid(bytes.Span))
+        var text = bytes.Span;
+        if (options.PoolUtf8Strings)
+        {
+            value = (_utf8StringPool ??= new()).GetString(i, text);
+            return true;
+        }
+
+        if (!Ascii.IsValid(text))
             return false;
-        value = Encoding.UTF8.GetString(bytes.Span);
+        value = Encoding.UTF8.GetString(text);
         return true;
     }
 

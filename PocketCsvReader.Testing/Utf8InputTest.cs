@@ -483,6 +483,33 @@ public class Utf8InputTest
         Assert.That(reader.GetDecodedString(1), Is.SameAs(tokyo));
     }
 
+    [TestCase(true)]
+    [TestCase(false)]
+    public void PresentEmptyUtf8StringsDoNotInitializeThePool(bool pooling)
+    {
+        var profile = Profile(CsvInputMode.Utf8Bytes, new(Header: true), bufferSize: 4096);
+        profile.ParserOptimizations = profile.ParserOptimizations with
+        {
+            PoolUtf8Strings = pooling,
+            ExtendIncompleteRecords = false,
+        };
+        using var reader = new CsvDataReader(new MemoryStream("A,B,C\r\n,\"\"\r\nplain,text,last\r\n"u8.ToArray()), profile);
+        Assert.That(reader.Read(), Is.True);
+
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        var unquoted = reader.GetString(0);
+        var quoted = reader.GetString(1);
+        // Initializing the UTF-8 pool would allocate its full entry table.
+        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+        Assert.That(unquoted, Is.SameAs(string.Empty));
+        Assert.That(quoted, Is.SameAs(string.Empty));
+        Assert.That(allocated, Is.LessThan(64 * 1024));
+        Assert.That(() => reader.GetString(2), Throws.TypeOf<ArgumentOutOfRangeException>());
+        Assert.That(reader.Read(), Is.True);
+        Assert.That(reader.GetString(0), Is.EqualTo("plain"));
+    }
+
     [Test]
     public void NativeStringPoolSharesEntriesAcrossColumnsAndOwnsTheirBytes()
     {
