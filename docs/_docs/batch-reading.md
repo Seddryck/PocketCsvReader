@@ -81,6 +81,21 @@ foreach (var entry in csv.MapRows(stream, row => (Id: row.GetInt32(0), Text: row
 ```
 
 
+## Read byte ranges of one CSV file concurrently
+
+Use `MapPartitionedRows` or `MapPartitionedRowsAsync` for one local, uncompressed UTF-8 CSV file. The reader finds record boundaries outside quoted fields, gives each byte range an independent reader, and returns mapped values in file order. The first reader supplies the header and schema to the others. The default is up to four readers.
+
+```csharp
+var csv = new CsvReaderBuilder().Build();
+foreach (var entry in csv.MapPartitionedRows("events.csv", row => (Id: row.GetInt32(0), Text: row.GetString(1))))
+    Console.WriteLine(entry);
+```
+
+Boundary discovery reads through the final split point before yielding rows. This adds startup work, so compare time to first row as well as total elapsed time. The callback and any custom parsers it invokes must be thread-safe. Each callback receives only the current record and should return an owned value.
+
+These methods use a sequential reader for other encodings, compression, row filters, skip/take windows, row numbering, position tracking, and dialects requiring features such as comments or explicit escape characters. Forward-only streams use the existing stream mapping APIs.
+
+
 ## Asynchronous stream factories
 
 Pass an `IEnumerable<Func<CancellationToken, ValueTask<Stream>>>` to `ToDataReader`, `ToDbDataReader`, or `CsvBatchDataReader.FromAsyncStreamFactories` when opening an input requires asynchronous I/O. The first `ReadAsync` opens the first input. With sequential reading, later factories are awaited in order as needed, after the previous input has been disposed. An empty factory sequence returns no rows.
