@@ -11,6 +11,7 @@ public class CsvProfile : IProfile
     public IReadOnlyList<ReaderFilter> Filters { get => _filters; init => _filters = value; }
     internal CsvColumnProjection? Projection { get; init; }
     internal int BatchParallelism { get; init; } = 1;
+    internal int RowParallelism { get; init; } = 1;
     internal bool PreserveBatchInputOrder { get; init; } = true;
     internal bool TrackBatchRecordNumber { get; private set; }
 
