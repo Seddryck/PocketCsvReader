@@ -13,7 +13,6 @@ internal sealed class Utf8RecordSource : IRecordSource<CsvProfile>, IPositionSou
     public CsvProfile Profile { get; }
     private readonly Stream _stream;
     private readonly IParser _parser;
-    private readonly byte[] _input;
     private readonly int _readSize;
     private readonly List<FieldSpan> _fields = new();
     bool ICurrentRecordSource.SupportsCurrentRecord => true;
@@ -22,6 +21,8 @@ internal sealed class Utf8RecordSource : IRecordSource<CsvProfile>, IPositionSou
     private readonly CsvBlockScanner<byte>? _blockScanner;
     private readonly byte? _bulkQuote;
     private readonly PositionTracker? _positionTracker;
+    private byte[] _input;
+    private CsvInputLease? _inputLease;
     private FieldEscaper? _fieldEscaper;
     private byte[]? _spill;
     private int _position;
@@ -88,6 +89,28 @@ internal sealed class Utf8RecordSource : IRecordSource<CsvProfile>, IPositionSou
         return fieldCount;
     }
 
+    internal CsvUtf8Batch? TryTakeBufferedRows(int fieldLimit)
+    {
+        if (_spilledLength != 0 || _blockScanner is not { } scanner
+            || !scanner.TryGetRemainingRows(_input.AsSpan(0, _available), _position, fieldLimit, out var rows))
+            return null;
+
+        var batch = new CsvUtf8Batch(_inputLease ??= new(_input), rows, _position);
+        scanner.DetachRemainingRows();
+        _position += rows.ByteLength;
+        return batch;
+    }
+
+    private void ReplaceLeasedInput()
+    {
+        if (_inputLease is not { } lease)
+            return;
+
+        _input = ArrayPool<byte>.Shared.Rent(_readSize);
+        _inputLease = null;
+        lease.Release();
+    }
+
     internal CurrentRecord GetIndexedRecord()
     {
         var row = _blockScanner!.GetCurrentOffsets();
@@ -119,6 +142,7 @@ internal sealed class Utf8RecordSource : IRecordSource<CsvProfile>, IPositionSou
             if (complete)
                 return result;
 
+            ReplaceLeasedInput();
             _available = _stream.Read(_input, 0, _readSize);
             _position = 0;
             _blockScanner?.Reset();
@@ -161,6 +185,7 @@ internal sealed class Utf8RecordSource : IRecordSource<CsvProfile>, IPositionSou
         CurrentRecordResult result;
         while (!TryRead(false, borrowFields, out result))
         {
+            ReplaceLeasedInput();
             _available = await _stream.ReadAsync(_input.AsMemory(0, _readSize), cancellationToken).ConfigureAwait(false);
             _position = 0;
             _blockScanner?.Reset();
@@ -334,7 +359,10 @@ internal sealed class Utf8RecordSource : IRecordSource<CsvProfile>, IPositionSou
     {
         if (_disposed) return;
         _disposed = true;
-        ArrayPool<byte>.Shared.Return(_input);
+        if (_inputLease is { } lease)
+            lease.Release();
+        else
+            ArrayPool<byte>.Shared.Return(_input);
         if (_spill is not null)
             ArrayPool<byte>.Shared.Return(_spill);
         _blockScanner?.Dispose();

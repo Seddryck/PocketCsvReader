@@ -80,6 +80,38 @@ internal sealed class CsvBlockScanner<T> : IDisposable
         return lastField - FirstField(rows, index);
     }
 
+    private bool HasBufferedRows => _rowIndex != _rowCount;
+
+    public bool TryGetRemainingRows(ReadOnlySpan<T> input, int position, int fieldLimit, out CsvIndexedRows result)
+    {
+        result = default;
+        if (!HasBufferedRows && !ScanBatch(input, position))
+            return false;
+
+        var ends = _ends!;
+        var rows = _rows!;
+        int length = 0;
+        int firstField = FirstField(rows, _rowIndex);
+        for (int i = _rowIndex; i < _rowCount; i++)
+        {
+            int lastField = rows[i];
+            if (lastField - firstField > fieldLimit)
+                return false;
+            length += GetRowLength(ends, lastField);
+            firstField = lastField;
+        }
+
+        result = new(ends, rows, _rowIndex, _rowCount, length, _terminatorLength);
+        return true;
+    }
+
+    public void DetachRemainingRows()
+    {
+        // The published batch owns the offsets until its mapper is done.
+        _ends = _rows = null;
+        _rowCount = _rowIndex = 0;
+    }
+
     public CsvRowOffsets GetCurrentOffsets()
     {
         var index = _rowIndex - 1;

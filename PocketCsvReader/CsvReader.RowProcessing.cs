@@ -122,7 +122,8 @@ public partial class CsvReader
         var workers = new List<RowWorker<T>>();
         var eof = false;
         ExceptionDispatchInfo? sourceError = null;
-        int batchRows = 64;
+        const int firstBatchRows = 64;
+        int batchRows = firstBatchRows;
         RowWorker<T>? available = null;
         try
         {
@@ -131,15 +132,23 @@ public partial class CsvReader
                 token.ThrowIfCancellationRequested();
                 while (!eof && pending.Count < Profile.RowParallelism)
                 {
+                    bool canHandOff = !useAsync && batchRows != firstBatchRows && source.CanHandOffRows;
                     var batch = new RowWorkBatch(batchRows);
                     bool transferred = false;
                     try
                     {
                         try
                         {
-                            while (batch.Count < batchRows && batch.Storage.UsedBytes < CsvBatchStorage.StorageLimit)
+                            while (batch.Count < batchRows && batch.UsedBytes < CsvBatchStorage.StorageLimit)
                             {
                                 token.ThrowIfCancellationRequested();
+                                // Keep scanner groups and any copied boundary rows in one mapper batch.
+                                if (canHandOff && source.TryTakeRowBatch(out int previousRowCount) is { } indexed)
+                                {
+                                    batch.Add(indexed, previousRowCount);
+                                    continue;
+                                }
+
                                 if (!(useAsync ? await source.ReadAsync(token).ConfigureAwait(false) : source.Read()))
                                 {
                                     eof = true;
@@ -206,17 +215,62 @@ public partial class CsvReader
 
     private sealed class RowWorkBatch(int capacity) : IDisposable
     {
-        private readonly BufferedCsvRow[] _rows = ArrayPool<BufferedCsvRow>.Shared.Rent(capacity);
-        public CsvBatchStorage Storage { get; } = new();
+        private List<(int Start, CsvUtf8Batch Rows, int PreviousRowCount)>? _groups;
+        private BufferedCsvRow[]? _copiedRows;
+        private CsvBatchStorage? _storage;
+        private long _indexedBytes;
+        private int _copiedCount;
+        private int _nextCopied;
+        private int _nextGroup;
+
+        public CsvBatchStorage Storage => _storage ??= new();
+        public long UsedBytes => _indexedBytes + (_storage?.UsedBytes ?? 0);
         public int Count { get; private set; }
 
-        public void Add(BufferedCsvRow row) => _rows[Count++] = row;
-        public BufferedCsvRow GetRow(int index) => _rows[index];
+        public void Add(BufferedCsvRow row)
+        {
+            var rows = _copiedRows ??= ArrayPool<BufferedCsvRow>.Shared.Rent(capacity);
+            rows[_copiedCount++] = row;
+            Count++;
+        }
+
+        public void Add(CsvUtf8Batch rows, int previousRowCount)
+        {
+            (_groups ??= new()).Add((Count, rows, previousRowCount));
+            Count += rows.Count;
+            _indexedBytes += rows.IndexedBytes;
+        }
+
+        public void LoadRow(int index, CsvDataReader cursor, Utf8FieldBuffer decoder)
+        {
+            if (_groups is { } groups && _nextGroup < groups.Count)
+            {
+                var group = groups[_nextGroup];
+                int offset = index - group.Start;
+                if (offset >= 0)
+                {
+                    if (offset + 1 == group.Rows.Count)
+                        _nextGroup++;
+                    cursor.LoadAcceptedRow(group.Rows.Advance(decoder),
+                        group.PreviousRowCount + offset + 1, rowNumber: 0, decoder);
+                    return;
+                }
+            }
+
+            cursor.LoadAcceptedRow(_copiedRows![_nextCopied++], Storage, decoder);
+        }
 
         public void Dispose()
         {
-            Storage.Dispose();
-            ArrayPool<BufferedCsvRow>.Shared.Return(_rows);
+            if (_groups is { } groups)
+            {
+                foreach (var group in groups)
+                    group.Rows.Dispose();
+            }
+
+            _storage?.Dispose();
+            if (_copiedRows is { } copied)
+                ArrayPool<BufferedCsvRow>.Shared.Return(copied);
         }
     }
 
@@ -244,7 +298,7 @@ public partial class CsvReader
                     for (; count < results.Length; count++)
                     {
                         token.ThrowIfCancellationRequested();
-                        _cursor.LoadAcceptedRow(batch.GetRow(count), batch.Storage, _decoder);
+                        batch.LoadRow(count, _cursor, _decoder);
                         results[count] = _map(_cursor);
                     }
                     return new(results, count);
