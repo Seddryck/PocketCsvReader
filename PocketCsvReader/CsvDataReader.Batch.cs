@@ -5,6 +5,7 @@ namespace PocketCsvReader;
 public partial class CsvDataReader
 {
     private bool _batchWorker;
+    private bool _copyBatchRows;
     private bool _batchHeaderRead;
     private Utf8FieldBuffer? _batchRowDecoder;
     private FieldEscaper? _batchFieldEscaper;
@@ -33,9 +34,11 @@ public partial class CsvDataReader
     internal long? CurrentSourceRecordNumber =>
         (RecordSource as IPositionSource)?.Tracker?.CurrentRecordNumber;
 
-    internal async ValueTask PrepareBatchInputAsync(string[]? inheritedHeaders, bool useAsync, CancellationToken token)
+    internal async ValueTask PrepareBatchInputAsync(string[]? inheritedHeaders, bool useAsync, CancellationToken token,
+        bool copyRows)
     {
         _batchWorker = true;
+        _copyBatchRows = copyRows;
         if (inheritedHeaders is not null)
             SetHeaders(inheritedHeaders);
 
@@ -57,10 +60,18 @@ public partial class CsvDataReader
 
     internal ValueTask<bool> ReadBatchInputAsync(CancellationToken token) => ReadRowAsync(token);
 
+    internal void ActivateWorkerRow()
+    {
+        PrepareBufferedRow();
+        ActivateBufferedRow();
+    }
+
+    internal CsvRowSource GetBatchSource(int inputIndex, string? fileName)
+        => new(inputIndex, fileName, CurrentSourceRecordNumber ?? RowCount, RecordSource!.CurrentPosition);
+
     internal CsvParallelRow CopyBatchInput(CsvBatchStorage storage, int inputIndex, string? fileName)
     {
-        var position = RecordSource!.CurrentPosition;
-        var source = new CsvRowSource(inputIndex, fileName, CurrentSourceRecordNumber ?? RowCount, position);
+        var source = GetBatchSource(inputIndex, fileName);
         var record = CopyCurrentCsvRecord(storage, _batchSelectedOrdinals, out var sourceFieldCount);
         return new(record, source, RowCount, sourceFieldCount);
     }

@@ -17,41 +17,62 @@ public static class ArrowReaderExtensions
     public static IArrowArrayStream ToArrowStream<TProfile, TDataReader>(
         this FlatFileReader<TProfile, TDataReader> source,
         string filename,
-        int batchSize = 65_536)
+        ArrowOptions? options = null)
         where TProfile : IProfile
         where TDataReader : IDataReader
     {
+        int batchSize = (options ?? ArrowOptions.Default).BatchSize;
         ArgumentNullException.ThrowIfNull(source);
         ArgumentException.ThrowIfNullOrWhiteSpace(filename);
         ValidateBatchSize(batchSize);
         return FlatFileArrowStream.Open(source.ToDataReader(filename), batchSize);
     }
 
+    /// <inheritdoc cref="ToArrowStream{TProfile,TDataReader}(FlatFileReader{TProfile,TDataReader},string,ArrowOptions)"/>
+    public static IArrowArrayStream ToArrowStream<TProfile, TDataReader>(
+        this FlatFileReader<TProfile, TDataReader> source,
+        string filename,
+        int batchSize)
+        where TProfile : IProfile
+        where TDataReader : IDataReader
+        => source.ToArrowStream(filename, ArrowOptions.WithBatchSize(batchSize));
+
     /// <summary>Opens an input stream as an Apache Arrow stream with its schema available immediately.</summary>
     /// <remarks>Disposing the Arrow stream follows the data reader's input-ownership behavior. The caller owns each returned batch.</remarks>
     public static IArrowArrayStream ToArrowStream<TProfile, TDataReader>(
         this FlatFileReader<TProfile, TDataReader> source,
         Stream stream,
-        int batchSize = 65_536)
+        ArrowOptions? options = null)
         where TProfile : IProfile
         where TDataReader : IDataReader
     {
+        int batchSize = (options ?? ArrowOptions.Default).BatchSize;
         ArgumentNullException.ThrowIfNull(source);
         ArgumentNullException.ThrowIfNull(stream);
         ValidateBatchSize(batchSize);
         return FlatFileArrowStream.Open(source.ToDataReader(stream), batchSize);
     }
 
+    /// <inheritdoc cref="ToArrowStream{TProfile,TDataReader}(FlatFileReader{TProfile,TDataReader},Stream,ArrowOptions)"/>
+    public static IArrowArrayStream ToArrowStream<TProfile, TDataReader>(
+        this FlatFileReader<TProfile, TDataReader> source,
+        Stream stream,
+        int batchSize)
+        where TProfile : IProfile
+        where TDataReader : IDataReader
+        => source.ToArrowStream(stream, ArrowOptions.WithBatchSize(batchSize));
+
     /// <summary>Asynchronously opens a file as an Apache Arrow stream with its schema available on return.</summary>
     /// <remarks>Disposing the Arrow stream releases the data reader. The caller owns each returned batch.</remarks>
     public static ValueTask<IArrowArrayStream> ToArrowStreamAsync<TProfile, TDataReader>(
         this FlatFileReader<TProfile, TDataReader> source,
         string filename,
-        int batchSize = 65_536,
+        ArrowOptions? options = null,
         CancellationToken cancellationToken = default)
         where TProfile : IProfile
         where TDataReader : IDataReader
     {
+        int batchSize = (options ?? ArrowOptions.Default).BatchSize;
         ArgumentNullException.ThrowIfNull(source);
         ArgumentException.ThrowIfNullOrWhiteSpace(filename);
         ValidateBatchSize(batchSize);
@@ -59,22 +80,43 @@ public static class ArrowReaderExtensions
         return FlatFileArrowStream.OpenAsync(source.ToDataReader(filename), batchSize, cancellationToken);
     }
 
+    /// <inheritdoc cref="ToArrowStreamAsync{TProfile,TDataReader}(FlatFileReader{TProfile,TDataReader},string,ArrowOptions,CancellationToken)"/>
+    public static ValueTask<IArrowArrayStream> ToArrowStreamAsync<TProfile, TDataReader>(
+        this FlatFileReader<TProfile, TDataReader> source,
+        string filename,
+        int batchSize,
+        CancellationToken cancellationToken = default)
+        where TProfile : IProfile
+        where TDataReader : IDataReader
+        => source.ToArrowStreamAsync(filename, ArrowOptions.WithBatchSize(batchSize), cancellationToken);
+
     /// <summary>Asynchronously opens an input stream as an Apache Arrow stream with its schema available on return.</summary>
     /// <remarks>Disposing the Arrow stream follows the data reader's input-ownership behavior. The caller owns each returned batch.</remarks>
     public static ValueTask<IArrowArrayStream> ToArrowStreamAsync<TProfile, TDataReader>(
         this FlatFileReader<TProfile, TDataReader> source,
         Stream stream,
-        int batchSize = 65_536,
+        ArrowOptions? options = null,
         CancellationToken cancellationToken = default)
         where TProfile : IProfile
         where TDataReader : IDataReader
     {
+        int batchSize = (options ?? ArrowOptions.Default).BatchSize;
         ArgumentNullException.ThrowIfNull(source);
         ArgumentNullException.ThrowIfNull(stream);
         ValidateBatchSize(batchSize);
         cancellationToken.ThrowIfCancellationRequested();
         return FlatFileArrowStream.OpenAsync(source.ToDataReader(stream), batchSize, cancellationToken);
     }
+
+    /// <inheritdoc cref="ToArrowStreamAsync{TProfile,TDataReader}(FlatFileReader{TProfile,TDataReader},Stream,ArrowOptions,CancellationToken)"/>
+    public static ValueTask<IArrowArrayStream> ToArrowStreamAsync<TProfile, TDataReader>(
+        this FlatFileReader<TProfile, TDataReader> source,
+        Stream stream,
+        int batchSize,
+        CancellationToken cancellationToken = default)
+        where TProfile : IProfile
+        where TDataReader : IDataReader
+        => source.ToArrowStreamAsync(stream, ArrowOptions.WithBatchSize(batchSize), cancellationToken);
 
     /// <summary>Streams a file as Apache Arrow record batches.</summary>
     /// <remarks>
@@ -84,15 +126,25 @@ public static class ArrowReaderExtensions
     public static IEnumerable<RecordBatch> ToArrowBatches<TProfile, TDataReader>(
         this FlatFileReader<TProfile, TDataReader> source,
         string filename,
-        int batchSize = 65_536)
+        ArrowOptions? options = null)
         where TProfile : IProfile
         where TDataReader : IDataReader
     {
+        int batchSize = (options ?? ArrowOptions.Default).BatchSize;
         ArgumentNullException.ThrowIfNull(source);
         ArgumentException.ThrowIfNullOrWhiteSpace(filename);
         ValidateBatchSize(batchSize);
         return Enumerate(source.ToDataReader(filename), batchSize);
     }
+
+    /// <inheritdoc cref="ToArrowBatches{TProfile,TDataReader}(FlatFileReader{TProfile,TDataReader},string,ArrowOptions)"/>
+    public static IEnumerable<RecordBatch> ToArrowBatches<TProfile, TDataReader>(
+        this FlatFileReader<TProfile, TDataReader> source,
+        string filename,
+        int batchSize)
+        where TProfile : IProfile
+        where TDataReader : IDataReader
+        => source.ToArrowBatches(filename, ArrowOptions.WithBatchSize(batchSize));
 
     /// <summary>Streams an input stream as Apache Arrow record batches.</summary>
     /// <remarks>
@@ -103,15 +155,25 @@ public static class ArrowReaderExtensions
     public static IEnumerable<RecordBatch> ToArrowBatches<TProfile, TDataReader>(
         this FlatFileReader<TProfile, TDataReader> source,
         Stream stream,
-        int batchSize = 65_536)
+        ArrowOptions? options = null)
         where TProfile : IProfile
         where TDataReader : IDataReader
     {
+        int batchSize = (options ?? ArrowOptions.Default).BatchSize;
         ArgumentNullException.ThrowIfNull(source);
         ArgumentNullException.ThrowIfNull(stream);
         ValidateBatchSize(batchSize);
         return Enumerate(source.ToDataReader(stream), batchSize);
     }
+
+    /// <inheritdoc cref="ToArrowBatches{TProfile,TDataReader}(FlatFileReader{TProfile,TDataReader},Stream,ArrowOptions)"/>
+    public static IEnumerable<RecordBatch> ToArrowBatches<TProfile, TDataReader>(
+        this FlatFileReader<TProfile, TDataReader> source,
+        Stream stream,
+        int batchSize)
+        where TProfile : IProfile
+        where TDataReader : IDataReader
+        => source.ToArrowBatches(stream, ArrowOptions.WithBatchSize(batchSize));
 
     /// <summary>Asynchronously streams a file as Apache Arrow record batches.</summary>
     /// <remarks>
@@ -121,16 +183,27 @@ public static class ArrowReaderExtensions
     public static IAsyncEnumerable<RecordBatch> ToArrowBatchesAsync<TProfile, TDataReader>(
         this FlatFileReader<TProfile, TDataReader> source,
         string filename,
-        int batchSize = 65_536,
+        ArrowOptions? options = null,
         CancellationToken cancellationToken = default)
         where TProfile : IProfile
         where TDataReader : IDataReader
     {
+        int batchSize = (options ?? ArrowOptions.Default).BatchSize;
         ArgumentNullException.ThrowIfNull(source);
         ArgumentException.ThrowIfNullOrWhiteSpace(filename);
         ValidateBatchSize(batchSize);
         return EnumerateAsync(source.ToDataReader(filename), batchSize, cancellationToken);
     }
+
+    /// <inheritdoc cref="ToArrowBatchesAsync{TProfile,TDataReader}(FlatFileReader{TProfile,TDataReader},string,ArrowOptions,CancellationToken)"/>
+    public static IAsyncEnumerable<RecordBatch> ToArrowBatchesAsync<TProfile, TDataReader>(
+        this FlatFileReader<TProfile, TDataReader> source,
+        string filename,
+        int batchSize,
+        CancellationToken cancellationToken = default)
+        where TProfile : IProfile
+        where TDataReader : IDataReader
+        => source.ToArrowBatchesAsync(filename, ArrowOptions.WithBatchSize(batchSize), cancellationToken);
 
     /// <summary>Asynchronously streams an input stream as Apache Arrow record batches.</summary>
     /// <remarks>
@@ -141,16 +214,27 @@ public static class ArrowReaderExtensions
     public static IAsyncEnumerable<RecordBatch> ToArrowBatchesAsync<TProfile, TDataReader>(
         this FlatFileReader<TProfile, TDataReader> source,
         Stream stream,
-        int batchSize = 65_536,
+        ArrowOptions? options = null,
         CancellationToken cancellationToken = default)
         where TProfile : IProfile
         where TDataReader : IDataReader
     {
+        int batchSize = (options ?? ArrowOptions.Default).BatchSize;
         ArgumentNullException.ThrowIfNull(source);
         ArgumentNullException.ThrowIfNull(stream);
         ValidateBatchSize(batchSize);
         return EnumerateAsync(source.ToDataReader(stream), batchSize, cancellationToken);
     }
+
+    /// <inheritdoc cref="ToArrowBatchesAsync{TProfile,TDataReader}(FlatFileReader{TProfile,TDataReader},Stream,ArrowOptions,CancellationToken)"/>
+    public static IAsyncEnumerable<RecordBatch> ToArrowBatchesAsync<TProfile, TDataReader>(
+        this FlatFileReader<TProfile, TDataReader> source,
+        Stream stream,
+        int batchSize,
+        CancellationToken cancellationToken = default)
+        where TProfile : IProfile
+        where TDataReader : IDataReader
+        => source.ToArrowBatchesAsync(stream, ArrowOptions.WithBatchSize(batchSize), cancellationToken);
 
     private static IEnumerable<RecordBatch> Enumerate(IDataReader reader, int batchSize)
     {

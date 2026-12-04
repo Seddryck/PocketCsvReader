@@ -531,7 +531,7 @@ public partial class CsvDataReader : BaseDataReader<CsvProfile>, IUtf8DataRecord
             throw;
         }
 
-        if (_batchWorker)
+        if (_copyBatchRows)
             BindBatchProjection();
     }
 

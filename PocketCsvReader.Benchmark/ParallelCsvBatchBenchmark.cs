@@ -129,7 +129,8 @@ internal static class ParallelCsvBatchBenchmark
         using var reader = csv.ToDataReader(files);
         if (output == Output.Arrow)
         {
-            foreach (var owned in CsvArrowReaderExtensions.Read(() => reader, DeliveryBatchSize))
+            var options = new ArrowOptions { BatchSize = DeliveryBatchSize, BuildBatchesOnWorkers = false };
+            foreach (var owned in CsvArrowReaderExtensions.Read(() => reader, options))
             {
                 using var batch = owned;
                 if (rows == 0)

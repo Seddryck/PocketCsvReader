@@ -82,7 +82,11 @@ Pass filenames, streams, or lazy stream factories to the multi-input `ToArrowBat
 ```csharp
 var csv = new CsvReaderBuilder()
     .WithDialect(d => d.WithHeader())
-    .WithBatchParallelism(4)
+    .WithSchema(schema => schema.Named()
+        .WithField<int>("customer_id")
+        .WithField<string>("country"))
+    .WithProjection("customer_id", "country")
+    .WithParallelFiles(4)
     .Build();
 
 await foreach (var result in csv.ToArrowBatchesAsync(
@@ -92,6 +96,18 @@ await foreach (var result in csv.ToArrowBatchesAsync(
     Console.WriteLine($"Read {owned.Batch.Length} rows from {owned.Sources.Length} source records.");
 }
 ```
+
+### When CSV workers build Arrow batches
+
+The example builds Arrow batches on CSV workers with the default Arrow options. Worker conversion applies to the multi-input batch overloads when the reader has more than one file worker and a typed schema with a stable output layout. Ordered and unordered delivery both qualify.
+
+- When each file has its own header, select columns by name and use a named schema. This keeps the projected types stable even if the source column order changes.
+- For headerless inputs, select columns by ordinal. When all inputs share the first file’s header, the projection can select by name or ordinal.
+- To read all columns without a projection, configure a shared header with `.WithHeaderRepeat(false)`. Worker conversion applies when the first row considered for delivery fills that header. If the header is unavailable or that row is short, conversion stays on the consumer.
+- For all-column reads with repeated headers or headerless files, the consumer builds the batches. An explicit projection can enable worker conversion for those inputs.
+- Generated row numbers, global skip or take, filters, computed fields, custom parsers and custom string-pooling callbacks use consumer conversion.
+
+Call `.WithoutBuildBatchesOnWorkers()` on the `CsvReaderBuilder` to use consumer conversion for that reader. This takes precedence over `ArrowOptions.BuildBatchesOnWorkers`, even when the option is explicitly set to `true`. For a single conversion, pass `new ArrowOptions { BuildBatchesOnWorkers = false }`. Both opt-outs preserve the configured CSV file parallelism and input ordering.
 
 ## Type mappings
 
