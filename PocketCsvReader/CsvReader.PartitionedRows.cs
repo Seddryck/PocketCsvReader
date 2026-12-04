@@ -150,14 +150,11 @@ public partial class CsvReader
         TaskCompletionSource<string[]?> headers, ChannelWriter<RowWorkResult<T>> output,
         Func<IDataRecord, T> map, bool useAsync, CancellationToken token)
     {
-        bool publishHeaders = range.IsFirst;
         Exception? error = null;
-        T[]? values = null;
-        int count = 0;
         try
         {
-            var inherited = publishHeaders ? null : await headers.Task.WaitAsync(token).ConfigureAwait(false);
-            if (!publishHeaders && inherited is null)
+            var inherited = range.IsFirst ? null : await headers.Task.WaitAsync(token).ConfigureAwait(false);
+            if (!range.IsFirst && inherited is null)
                 return;
 
             using var input = new CsvPartitionStream(file, range.Start, range.End);
@@ -165,17 +162,37 @@ public partial class CsvReader
             if (inherited is not null)
                 reader.SetHeaders(inherited);
 
-            int batchSize = PartitionFirstBatchSize;
+            await WritePartitionRows(reader, range.IsFirst ? headers : null, output, map, useAsync, token)
+                .ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            if (!token.IsCancellationRequested)
+                error = ex;
+        }
+        finally
+        {
+            if (range.IsFirst)
+                headers.TrySetResult(null);
+            output.TryComplete(error);
+        }
+    }
+
+    private static async Task WritePartitionRows<T>(CsvDataReader reader, TaskCompletionSource<string[]?>? headers,
+        ChannelWriter<RowWorkResult<T>> output, Func<IDataRecord, T> map, bool useAsync, CancellationToken token)
+    {
+        T[]? values = null;
+        int count = 0;
+        int batchSize = PartitionFirstBatchSize;
+        try
+        {
             while (true)
             {
                 token.ThrowIfCancellationRequested();
                 bool hasRow = await ReadRow(reader, useAsync, token).ConfigureAwait(false);
-                if (publishHeaders)
-                {
-                    // A long header can occupy the entire first range.
-                    headers.TrySetResult(reader.SourceHeaders);
-                    publishHeaders = false;
-                }
+                // A long header can occupy the entire first range.
+                headers?.TrySetResult(reader.SourceHeaders);
+                headers = null;
                 if (!hasRow)
                     break;
 
@@ -191,33 +208,10 @@ public partial class CsvReader
                 batchSize = PartitionBatchSize;
             }
         }
-        catch (Exception ex)
-        {
-            if (!token.IsCancellationRequested)
-                error = ex;
-        }
         finally
-        {
-            if (publishHeaders)
-                headers.TrySetResult(null);
-            await CompletePartition(output, values, count, error, token).ConfigureAwait(false);
-        }
-    }
-    private static async Task CompletePartition<T>(ChannelWriter<RowWorkResult<T>> output, T[]? values,
-        int count, Exception? error, CancellationToken token)
-    {
-        try
         {
             if (count != 0 && !token.IsCancellationRequested)
                 await output.WriteAsync(new(values!, count), token).ConfigureAwait(false);
-        }
-        catch (OperationCanceledException) when (token.IsCancellationRequested)
-        {
-            // The consumer has stopped and will no longer drain the channel.
-        }
-        finally
-        {
-            output.TryComplete(error);
         }
     }
 }
