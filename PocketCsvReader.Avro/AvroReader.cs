@@ -45,7 +45,7 @@ public sealed class AvroReader : IArrowStreamSource
         return new(Task.Run<IArrowArrayStream>(() => AvroArrowStream.Open(
             new FileStream(filename, FileMode.Open, FileAccess.Read, FileShare.Read, 4096,
                 FileOptions.Asynchronous | FileOptions.SequentialScan),
-            batchSize, leaveOpen: false, asynchronous: true, cancellationToken)));
+            batchSize, leaveOpen: false, asynchronous: true, cancellationToken), cancellationToken));
     }
 
     /// <summary>Opens an Arrow stream using asynchronous input reads.</summary>
@@ -55,8 +55,10 @@ public sealed class AvroReader : IArrowStreamSource
     {
         ValidateStream(stream, batchSize);
         cancellationToken.ThrowIfCancellationRequested();
+        // Open must run to release an owned stream if cancellation races with scheduling.
         return new(Task.Run<IArrowArrayStream>(() =>
-            AvroArrowStream.Open(stream, batchSize, leaveOpen, asynchronous: true, cancellationToken)));
+            AvroArrowStream.Open(stream, batchSize, leaveOpen, asynchronous: true, cancellationToken),
+            CancellationToken.None));
     }
 
     /// <summary>Enumerates batches from an Avro file. The caller owns each yielded batch.</summary>

@@ -74,7 +74,7 @@ internal sealed partial class AvroArrowStream(
             RecordBatch? batch = null;
             try
             {
-                batch = batches.ReadNextRecordBatchAsync().GetAwaiter().GetResult();
+                batch = batches.ReadNextRecordBatchAsync(cancellationToken).GetAwaiter().GetResult();
                 input.ThrowIfFailed();
                 cancellationToken.ThrowIfCancellationRequested();
                 return batch;
@@ -98,6 +98,8 @@ internal sealed partial class AvroArrowStream(
         }
     }
 
+    // The Arrow C stream and its native input callback require pointer types.
+#pragma warning disable S6640
     private static unsafe IArrowArrayStream Import(Input input, SafeHandle context, int batchSize)
     {
         const int errorCapacity = 1024;
@@ -105,7 +107,7 @@ internal sealed partial class AvroArrowStream(
         try
         {
             byte* error = stackalloc byte[errorCapacity];
-            nuint errorSize = OpenNative(&ReadInput, context.DangerousGetHandle(), (nuint)batchSize, nativeStream,
+            nuint errorSize = OpenNative(&ReadInput, context, (nuint)batchSize, nativeStream,
                 error, errorCapacity);
             if (errorSize == 0)
                 return CArrowArrayStreamImporter.ImportArrayStream(nativeStream);
@@ -135,7 +137,7 @@ internal sealed partial class AvroArrowStream(
     [LibraryImport("pocketcsvreader_avro", EntryPoint = "pocketcsvreader_avro_open")]
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
     private static unsafe partial nuint OpenNative(
-        delegate* unmanaged[Cdecl]<nint, byte*, nuint, nint> read, nint context, nuint batchSize,
+        delegate* unmanaged[Cdecl]<nint, byte*, nuint, nint> read, SafeHandle context, nuint batchSize,
         CArrowArrayStream* stream, byte* error, nuint errorCapacity);
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
@@ -152,6 +154,8 @@ internal sealed partial class AvroArrowStream(
             return -1;
         }
     }
+
+#pragma warning restore S6640
 
     private sealed class InputContext : SafeHandle
     {
@@ -188,7 +192,7 @@ internal sealed partial class AvroArrowStream(
 
             // The callback runs on a worker. Only the actual input I/O is asynchronous.
             _buffer ??= ArrayPool<byte>.Shared.Rent(ReadSize);
-            int count = ReadAsync(_buffer.AsMemory(0, destination.Length)).GetAwaiter().GetResult();
+            int count = ReadStreamAsync(_buffer.AsMemory(0, destination.Length)).GetAwaiter().GetResult();
             _buffer.AsSpan(0, count).CopyTo(destination);
             return count;
         }
@@ -203,7 +207,7 @@ internal sealed partial class AvroArrowStream(
                 stream.Dispose();
         }
 
-        private async Task<int> ReadAsync(Memory<byte> destination)
+        private async Task<int> ReadStreamAsync(Memory<byte> destination)
             => await stream.ReadAsync(destination, Token).ConfigureAwait(false);
     }
 }

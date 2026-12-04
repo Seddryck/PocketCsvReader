@@ -9,6 +9,8 @@ using Avro.File;
 using Avro.Generic;
 using Avro.IO;
 
+namespace AvroComparison;
+
 internal static class Program
 {
     private const int Rows = 500_000;
@@ -50,31 +52,31 @@ internal static class Program
             args[1] is not ("arrow" or "numeric" or "text")))
             throw new ArgumentException("Specify a codec (null or deflate) and workload (arrow, numeric or text), or omit both.");
 
+        string? workload = args.Length == 0 ? null : args[1];
         foreach (var codec in args.Length == 0 ? new[] { "null", "deflate" } : [args[0]])
-        {
-            byte[] input = Generate(codec);
-            Console.WriteLine($"{codec}: {input.Length} input bytes");
-            if (args.Length == 0 || args[1] == "arrow")
-            {
-                ReadManaged(input, verify: true);
-                ReadNative(input, verify: true);
-                Console.WriteLine("Verified both readers against every generated field.");
-                Compare("Arrow batches", input, ReadManaged, ReadNative);
-            }
-            if (args.Length == 0 || args[1] == "numeric")
-            {
-                Compare("Typed numeric row", input,
-                    (bytes, _) => ReadManagedRows(bytes, readText: false),
-                    (bytes, _) => ReadNativeRows(bytes, readText: false));
-            }
-            if (args.Length == 0 || args[1] == "text")
-            {
-                Compare("Numeric and string row", input,
-                    (bytes, _) => ReadManagedRows(bytes, readText: true),
-                    (bytes, _) => ReadNativeRows(bytes, readText: true));
-            }
-        }
+            RunCodec(codec, workload);
     }
+
+    private static void RunCodec(string codec, string? workload)
+    {
+        byte[] input = Generate(codec);
+        Console.WriteLine($"{codec}: {input.Length} input bytes");
+        if (workload is null or "arrow")
+        {
+            ReadManaged(input, verify: true);
+            ReadNative(input, verify: true);
+            Console.WriteLine("Verified both readers against every generated field.");
+            Compare("Arrow batches", input, ReadManaged, ReadNative);
+        }
+        if (workload is null or "numeric")
+            CompareRows("Typed numeric row", input, readText: false);
+        if (workload is null or "text")
+            CompareRows("Numeric and string row", input, readText: true);
+    }
+
+    private static void CompareRows(string name, byte[] input, bool readText)
+        => Compare(name, input, (bytes, _) => ReadManagedRows(bytes, readText),
+            (bytes, _) => ReadNativeRows(bytes, readText));
 
     private static byte[] Generate(string codec)
     {
@@ -240,7 +242,8 @@ internal static class Program
         {
             int i = offset + j;
             if (id.GetValue(j) != i || category.GetValue(j) != i % 127 ||
-                amount.GetValue(j) != i * 0.125 || active.GetValue(j) != (i % 2 == 0) ||
+                amount.GetValue(j) is not double actualAmount || !(Math.Abs(actualAmount - i * 0.125) < 1e-9) ||
+                active.GetValue(j) != (i % 2 == 0) ||
                 name.GetString(j) != Names[i % Names.Length] ||
                 (note.IsNull(j) ? null : note.GetString(j)) != (i % 5 == 0 ? null : Notes[i % Notes.Length]))
                 throw new InvalidOperationException($"Output differs at row {i}.");
