@@ -84,6 +84,39 @@ public partial class CsvDataReader
         return AcceptBufferedRow();
     }
 
+    internal bool CanHandOffRows => IndexedRecordSource is not null && Profile.Schema is null
+        && Window is null && !HasRowNumber && !HasComputedFields && _projectedOrdinals is null
+        && Profile.Dialect.CommentRows is not { Length: > 0 };
+
+    internal CsvUtf8Batch? TryTakeRowBatch(out int previousRowCount)
+    {
+        previousRowCount = RowCount;
+        if (IsEof || Fields is null || IndexedRecordSource!.TryTakeBufferedRows(Fields.Length) is not { } batch)
+            return null;
+
+        // The producing cursor will advance again before it is read. Drop any
+        // earlier row view now that its offsets can belong to a mapper.
+        SetRecord(default(CurrentRecord));
+        RowCount += batch.Count;
+        return batch;
+    }
+
+    internal BufferedCsvRow CopyAcceptedRow(CsvBatchStorage storage)
+        => new(CopyCurrentCsvRecord(storage, selectedOrdinals: null, out _), RowCount, CurrentRowNumber);
+
+    internal void LoadAcceptedRow(BufferedCsvRow row, CsvBatchStorage storage, Utf8FieldBuffer decoder)
+        => LoadAcceptedRow(storage.Borrow(row.Record, decoder), row.RowCount, row.RowNumber, decoder);
+
+    internal void LoadAcceptedRow(CurrentRecord record, int rowCount, int rowNumber, Utf8FieldBuffer decoder)
+    {
+        PrepareBufferedRow();
+        _batchRowDecoder = record.IsUtf8 ? decoder : null;
+        RowCount = rowCount;
+        CurrentRowNumber = rowNumber;
+        SetRecord(record, copyMetadataOnMaterialization: true);
+        ActivateBufferedRow();
+    }
+
     internal void ClearBatchRow()
     {
         PrepareBufferedRow();
@@ -92,3 +125,4 @@ public partial class CsvDataReader
 }
 
 internal readonly record struct CsvParallelRow(CsvBatchRecord Record, CsvRowSource Source, int RowCount, int SourceFieldCount);
+internal readonly record struct BufferedCsvRow(CsvBatchRecord Record, int RowCount, int RowNumber);

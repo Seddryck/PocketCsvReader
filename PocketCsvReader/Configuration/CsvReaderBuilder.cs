@@ -11,16 +11,33 @@ public class CsvReaderBuilder : ReaderBuilder<CsvReaderBuilder>
     private RowNumberOptions? _rowNumber;
     private CsvColumnProjection? _projection;
     private int _batchParallelism = 1;
+    private int _rowParallelism = 1;
     private bool _preserveBatchInputOrder = true;
 
     /// <summary>Configures concurrent file reads for multi-input CSV readers.</summary>
     /// <param name="maxDegreeOfParallelism">Maximum active input readers. One uses sequential reading.</param>
     /// <param name="preserveInputOrder">Whether to deliver each input in its original order.</param>
     public CsvReaderBuilder WithBatchParallelism(int maxDegreeOfParallelism, bool preserveInputOrder = true)
+        => WithParallelFiles(maxDegreeOfParallelism, preserveInputOrder);
+
+    /// <summary>Reads multiple CSV inputs concurrently.</summary>
+    /// <param name="maxDegreeOfParallelism">Maximum active input readers. One uses sequential reading.</param>
+    /// <param name="preserveInputOrder">Whether to deliver each input in its original order.</param>
+    public CsvReaderBuilder WithParallelFiles(int maxDegreeOfParallelism, bool preserveInputOrder = true)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(maxDegreeOfParallelism, 1);
         _batchParallelism = maxDegreeOfParallelism;
         _preserveBatchInputOrder = preserveInputOrder;
+        return this;
+    }
+
+    /// <summary>Maps rows from one CSV input concurrently and emits the results in source order.</summary>
+    /// <param name="maxDegreeOfParallelism">Maximum active mapping workers. One uses sequential mapping.</param>
+    /// <remarks>Applies to MapRows, MapRowsAsync, To, and ToAsync. Mappers and any parsers they invoke must be thread-safe.</remarks>
+    public CsvReaderBuilder WithParallelRowProcessing(int maxDegreeOfParallelism)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(maxDegreeOfParallelism, 1);
+        _rowParallelism = maxDegreeOfParallelism;
         return this;
     }
 
@@ -162,6 +179,7 @@ public class CsvReaderBuilder : ReaderBuilder<CsvReaderBuilder>
             Projection = _projection,
             RowNumber = _rowNumber,
             BatchParallelism = _batchParallelism,
+            RowParallelism = _rowParallelism,
             PreserveBatchInputOrder = _preserveBatchInputOrder
         };
         return new CsvReader(profile);

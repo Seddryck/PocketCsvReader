@@ -21,6 +21,7 @@ PocketCsvReader reads CSV and other structured text through forward-only data re
 | `PocketCsvReader.Arrow` | Apache Arrow output |
 | `PocketCsvReader.Arrow.ColumnarJson` | [Columnar JSON](https://seddryck.github.io/PocketCsvReader/docs/columnar-json/) (ClickHouse exports and Arrow fixtures) |
 | `PocketCsvReader.Arrow.NetCdf` | [Textual NetCDF CDL](https://seddryck.github.io/PocketCsvReader/docs/netcdf-cdl/) |
+| `PocketCsvReader.Avro` | [Avro Object Container Files](https://github.com/Seddryck/PocketCsvReader/tree/main/PocketCsvReader.Avro) (Windows x64) |
 | `PocketCsvReader.Chrononuensis` | Temporal period parsers |
 | `PocketCsvReader.NetTopologySuite` | WKT and GeoJSON geometry parsers |
 

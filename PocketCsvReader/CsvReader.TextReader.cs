@@ -71,9 +71,8 @@ public partial class CsvReader
         IEnumerable<T> ReadObjects()
         {
             using var csv = ToDataReader(reader, leaveOpen);
-            var mapper = spanMapper ?? new SpanMapper<T>(new SpanObjectBuilder<T>().Instantiate);
-            while (csv.Read())
-                yield return csv.MapCurrent(mapper, defaultMapper: spanMapper is null);
+            foreach (var value in MapRowsCore(csv, CreateObjectMapper(spanMapper)))
+                yield return value;
         }
     }
 
@@ -89,8 +88,7 @@ public partial class CsvReader
         [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
         await using var csv = ToDataReader(reader, leaveOpen);
-        var mapper = spanMapper ?? new SpanMapper<T>(new SpanObjectBuilder<T>().Instantiate);
-        while (await csv.ReadAsync(cancellationToken).ConfigureAwait(false))
-            yield return csv.MapCurrent(mapper, defaultMapper: spanMapper is null);
+        await foreach (var value in MapRowsCoreAsync(csv, CreateObjectMapper(spanMapper), cancellationToken).ConfigureAwait(false))
+            yield return value;
     }
 }

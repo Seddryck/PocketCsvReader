@@ -19,6 +19,7 @@ $packageIds = @(
     'PocketCsvReader.Arrow',
     'PocketCsvReader.Arrow.ColumnarJson',
     'PocketCsvReader.Arrow.NetCdf',
+    'PocketCsvReader.Avro',
     'PocketCsvReader.Parquet',
     'PocketCsvReader.FixedWidth',
     'PocketCsvReader.Markdown',
@@ -59,6 +60,14 @@ foreach ($packageId in $packageIds) {
             $assemblyPath = "lib/$framework/$packageId.dll"
             if ($assemblyPath -notin $entryNames) {
                 throw "$packagePath does not contain $assemblyPath."
+            }
+        }
+
+        if ($packageId -eq 'PocketCsvReader.Avro') {
+            foreach ($asset in 'runtimes/win-x64/native/pocketcsvreader_avro.dll', 'licenses/THIRD-PARTY-NOTICES.txt') {
+                if ($asset -notin $entryNames) {
+                    throw "$packagePath does not contain $asset."
+                }
             }
         }
 

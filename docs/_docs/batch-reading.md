@@ -36,12 +36,12 @@ For files, call `csv.ToDataReader(new[] { "part1.csv", "part2.csv" })`. `ToDbDat
 
 ## Parallel file reads
 
-Use `WithBatchParallelism` on the builder to opt in to file-level parallelism. The batch still exposes one cursor through the existing `ToDataReader` and `ToDbDataReader` overloads.
+Use `WithParallelFiles` on the builder to opt in to file-level parallelism. The batch still exposes one cursor through the existing `ToDataReader` and `ToDbDataReader` overloads.
 
 ```csharp
 var csv = new CsvReaderBuilder()
     .WithDialect(d => d.WithHeader())
-    .WithBatchParallelism(4, preserveInputOrder: false)
+    .WithParallelFiles(4, preserveInputOrder: false)
     .Build();
 
 using var reader = csv.ToDataReader(new[] { "part-1.csv", "part-2.csv" });
@@ -52,13 +52,49 @@ while (await reader.ReadAsync(cancellationToken))
 }
 ```
 
-The default is one reader with sequential delivery. `WithBatchParallelism(4)` processes up to four files at once and returns them in input order. Passing `preserveInputOrder: false` lets batches from different files interleave as they become ready. Rows within each input remain in source order. Workers resolve the first input's schema and any inherited header before reading subsequent inputs.
+The default is one reader with sequential delivery. `WithParallelFiles(4)` processes up to four files at once and returns them in input order. Passing `preserveInputOrder: false` lets batches from different files interleave as they become ready. Rows within each input remain in source order. Workers resolve the first input's schema and any inherited header before reading subsequent inputs.
 
 `CurrentSource` reports a zero-based input index, the filename when supplied, a one-based record number within that input, and the existing `RecordPosition` when tracking is enabled. `DbDataReaderAdapter` exposes the same property. Generated row numbers, reader filters, and skip/take follow delivery order, so their results can vary across unordered runs.
 
 Parallel reads start on the first advance. For filenames and synchronous factories, that advance selects synchronous or asynchronous I/O for the workers. Each worker buffers a bounded number of records. The first batch from each input is published after at most 64 records. Later batches can carry more records under the same storage limit, which reduces worker-to-consumer handoffs. Batch storage is reused after the consumer advances past it. Disposing or cancelling an active batch returns buffered storage, stops the workers, and closes owned streams. Keep asynchronous factories cancellation-aware and make any callbacks used by multiple parsers, such as a bad-data handler, thread-safe. Worker errors include the source and can surface after rows have been delivered.
 
 With a column projection, workers still parse the complete CSV row for quoting and field-count checks. They hand off the selected field data when the profile has no filters, computed columns, or array fields. Those profiles keep full rows available to the consumer.
+
+## Process rows from one file concurrently
+
+Use the single-file row processing option when converting records into objects or other values is a significant part of the workload. The reader scans the input in order and distributes bounded batches of complete records to workers. Results arrive in source order, including records with quoted line breaks.
+
+The existing file-level option is also available under its original name, `WithBatchParallelism`.
+
+
+Use `WithParallelRowProcessing` with `To<T>`, `ToAsync<T>`, `MapRows`, or `MapRowsAsync`. The ordinary `ToDataReader` cursor stays sequential within each input. Row filters and position tracking use sequential mapping. A mapping callback can run concurrently with callbacks for other records. Return values you own, and access the current record only during the callback.
+
+
+```csharp
+var csv = new CsvReaderBuilder()
+    .WithParallelRowProcessing(4)
+    .Build();
+
+using var stream = File.OpenRead("events.csv");
+foreach (var entry in csv.MapRows(stream, row => (Id: row.GetInt32(0), Text: row.GetString(1))))
+    Console.WriteLine(entry);
+```
+
+
+## Read byte ranges of one CSV file concurrently
+
+Use `MapPartitionedRows` or `MapPartitionedRowsAsync` for one local, uncompressed UTF-8 CSV file. The reader finds record boundaries outside quoted fields, gives each byte range an independent reader, and returns mapped values in file order. The first reader supplies the header and schema to the others. The default is up to four readers.
+
+```csharp
+var csv = new CsvReaderBuilder().Build();
+foreach (var entry in csv.MapPartitionedRows("events.csv", row => (Id: row.GetInt32(0), Text: row.GetString(1))))
+    Console.WriteLine(entry);
+```
+
+For an unquoted dialect with a single header record or no header, the reader probes around each nominal byte split concurrently and finds the next record terminator. Long records can reduce the number of usable splits. For quoted input and multiple header rows, boundary discovery reads through the final split before yielding rows. The callback and any custom parsers it invokes must be thread-safe. Each callback receives only the current record and should return an owned value.
+
+These methods use a sequential reader for other encodings, compression, row filters, skip/take windows, row numbering, position tracking, and dialects requiring features such as comments or explicit escape characters. Forward-only streams use the existing stream mapping APIs.
+
 
 ## Asynchronous stream factories
 

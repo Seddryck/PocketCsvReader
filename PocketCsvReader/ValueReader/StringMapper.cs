@@ -39,6 +39,7 @@ public class StringMapper
             : new StringMapper(options.PoolString);
 
     internal bool HasLastValueHints => _lastByColumn is not null;
+    internal bool HasDecodedPool => _decodedPool is not null;
     internal bool UsesDefaultPool => ReferenceEquals(FetchString, defaultPoolString);
 
     internal void ClearLastValueHints()
