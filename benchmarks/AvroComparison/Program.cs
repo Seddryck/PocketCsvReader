@@ -242,7 +242,7 @@ internal static class Program
         {
             int i = offset + j;
             if (id.GetValue(j) != i || category.GetValue(j) != i % 127 ||
-                amount.GetValue(j) is not double actualAmount || !(Math.Abs(actualAmount - i * 0.125) < 1e-9) ||
+                amount.GetValue(j) is not double actualAmount || !(Math.Abs(actualAmount - (i * 0.125)) < 1e-9) ||
                 active.GetValue(j) != (i % 2 == 0) ||
                 name.GetString(j) != Names[i % Names.Length] ||
                 (note.IsNull(j) ? null : note.GetString(j)) != (i % 5 == 0 ? null : Notes[i % Notes.Length]))
