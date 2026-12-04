@@ -67,7 +67,14 @@ public partial class CsvReader
             }
         }
 
-        var batches = ProcessRowBatches(reader, map, useAsync: false, cancellationToken).GetAsyncEnumerator();
+        foreach (var value in ReadBatchValues(ProcessRowBatches(reader, map, useAsync: false, cancellationToken), cancellationToken))
+            yield return value;
+    }
+
+    private static IEnumerable<T> ReadBatchValues<T>(IAsyncEnumerable<RowWorkResult<T>> source,
+        CancellationToken cancellationToken)
+    {
+        var batches = source.GetAsyncEnumerator(cancellationToken);
         try
         {
             while (Wait(batches.MoveNextAsync()))
@@ -82,13 +89,11 @@ public partial class CsvReader
         }
         finally
         {
-            var dispose = batches.DisposeAsync();
-            if (!dispose.IsCompletedSuccessfully)
-                dispose.AsTask().GetAwaiter().GetResult();
-            else
-                dispose.GetAwaiter().GetResult();
+            Wait(batches.DisposeAsync());
         }
     }
+
+    private static void Wait(ValueTask operation) => operation.AsTask().GetAwaiter().GetResult();
 
     private static T Wait<T>(ValueTask<T> operation) => operation.IsCompletedSuccessfully
         ? operation.Result : operation.AsTask().GetAwaiter().GetResult();
@@ -132,37 +137,13 @@ public partial class CsvReader
                 token.ThrowIfCancellationRequested();
                 while (!eof && pending.Count < Profile.RowParallelism)
                 {
-                    bool canHandOff = !useAsync && batchRows != firstBatchRows && source.CanHandOffRows;
                     var batch = new RowWorkBatch(batchRows);
                     bool transferred = false;
                     try
                     {
-                        try
-                        {
-                            while (batch.Count < batchRows && batch.UsedBytes < CsvBatchStorage.StorageLimit)
-                            {
-                                token.ThrowIfCancellationRequested();
-                                // Keep scanner groups and any copied boundary rows in one mapper batch.
-                                if (canHandOff && source.TryTakeRowBatch(out int previousRowCount) is { } indexed)
-                                {
-                                    batch.Add(indexed, previousRowCount);
-                                    continue;
-                                }
-
-                                if (!(useAsync ? await source.ReadAsync(token).ConfigureAwait(false) : source.Read()))
-                                {
-                                    eof = true;
-                                    break;
-                                }
-                                batch.Add(source.CopyAcceptedRow(batch.Storage));
-                            }
-                        }
-                        catch (Exception ex) when (!token.IsCancellationRequested)
-                        {
-                            eof = true;
-                            sourceError = ExceptionDispatchInfo.Capture(ex);
-                        }
-
+                        bool canHandOff = !useAsync && batchRows != firstBatchRows && source.CanHandOffRows;
+                        (eof, sourceError) = await FillRowBatch(source, batch, batchRows, canHandOff, useAsync, token)
+                            .ConfigureAwait(false);
                         if (batch.Count == 0)
                             break;
 
@@ -174,7 +155,8 @@ public partial class CsvReader
                             workers.Add(worker);
                         }
 
-                        pending.Enqueue((worker, Task.Run(() => worker.Process(batch, token))));
+                        // The worker must run to dispose its batch even after cancellation.
+                        pending.Enqueue((worker, Task.Run(() => worker.Process(batch, token), CancellationToken.None)));
                         transferred = true;
                     }
                     finally
@@ -199,15 +181,50 @@ public partial class CsvReader
         }
         finally
         {
-            stop.Cancel();
-            // The input can be disposed only after every worker has released its batch.
-            while (pending.TryDequeue(out var next))
-            {
-                try { await next.Results.ConfigureAwait(false); }
-                catch (Exception) { /* An abandoned batch has no consumer. */ }
-            }
+            await stop.CancelAsync().ConfigureAwait(false);
+            await DrainRowWorkers(pending).ConfigureAwait(false);
             foreach (var worker in workers)
                 worker.Dispose();
+        }
+    }
+
+    private static async ValueTask<(bool Eof, ExceptionDispatchInfo? Error)> FillRowBatch(
+        CsvDataReader source, RowWorkBatch batch, int batchRows, bool canHandOff, bool useAsync, CancellationToken token)
+    {
+        try
+        {
+            while (batch.Count < batchRows && batch.UsedBytes < CsvBatchStorage.StorageLimit)
+            {
+                token.ThrowIfCancellationRequested();
+                // Keep scanner groups and any copied boundary rows in one mapper batch.
+                if (canHandOff && source.TryTakeRowBatch(out int previousRowCount) is { } indexed)
+                {
+                    batch.Add(indexed, previousRowCount);
+                    continue;
+                }
+
+                if (!await ReadRow(source, useAsync, token).ConfigureAwait(false))
+                    return (true, null);
+                batch.Add(source.CopyAcceptedRow(batch.Storage));
+            }
+            return (false, null);
+        }
+        catch (Exception ex) when (!token.IsCancellationRequested)
+        {
+            return (true, ExceptionDispatchInfo.Capture(ex));
+        }
+    }
+
+    private static ValueTask<bool> ReadRow(CsvDataReader reader, bool useAsync, CancellationToken token)
+        => useAsync ? new(reader.ReadAsync(token)) : new(reader.Read());
+
+    private static async Task DrainRowWorkers<T>(Queue<(RowWorker<T> Worker, Task<RowWorkResult<T>> Results)> pending)
+    {
+        // The input can be disposed only after every worker has released its batch.
+        while (pending.TryDequeue(out var next))
+        {
+            try { await next.Results.ConfigureAwait(false); }
+            catch (Exception) { /* An abandoned batch has no consumer. */ }
         }
     }
 

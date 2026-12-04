@@ -210,12 +210,10 @@ public partial class CsvDataReader : BaseDataReader<CsvProfile>, IUtf8DataRecord
     {
         value = null!;
         // Derived readers may override GetValueOrThrow to transform strings.
-        if (GetType() != typeof(CsvDataReader)) return false;
-        var options = Profile.ParserOptimizations;
-        if (!_hasNoSpecialSequences || options.PoolString is not null
-            || (HasRowNumber && i == 0) || !TryGetCsvUtf8(i, out var bytes, out var isEscaped))
+        if (!CanGetDirectUtf8String(i) || !TryGetCsvUtf8(i, out var bytes, out var isEscaped))
             return false;
 
+        var options = Profile.ParserOptimizations;
         var text = bytes.Span;
         bool unescape = isEscaped && options.UnescapeChars;
         if (unescape)
@@ -240,6 +238,10 @@ public partial class CsvDataReader : BaseDataReader<CsvProfile>, IUtf8DataRecord
         value = Encoding.UTF8.GetString(text);
         return true;
     }
+
+    private bool CanGetDirectUtf8String(int ordinal)
+        => GetType() == typeof(CsvDataReader) && _hasNoSpecialSequences
+            && Profile.ParserOptimizations.PoolString is null && !(HasRowNumber && ordinal == 0);
 
     private protected override bool TryGetTypedValue<T>(int i, out T value)
     {
