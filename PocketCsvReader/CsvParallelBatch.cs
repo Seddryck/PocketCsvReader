@@ -67,27 +67,23 @@ internal sealed class CsvParallelBatch : IAsyncDisposable
     internal bool TrySetWorkerOutput(Func<CsvDataReader, int, ICsvWorkerBatchBuilder> build)
     {
         if (!_profile.BuildBatchesOnWorkers || HasDeliveryOrderOperations()
-            || _profile.Schema is not { ComputedFields.Length: 0 } schema || HasUserParsers(schema))
+            || _profile.Schema is not { ComputedFields.Length: 0 } schema
+            || HasUserParsers(schema) || !HasStableOutputLayout(schema))
             return false;
 
-        if (_profile.Projection is { } projection)
-        {
-            if (HasRepeatedHeaders && (!projection.UsesNames || !schema.IsMatchingByName))
-                return false;
-        }
-        else
-        {
-            // A shared header guarantees the names and type bindings. The first
-            // delivered row still determines the unprojected output width.
-            if (!_profile.Dialect.Header || HasRepeatedHeaders)
-                return false;
-
+        // A shared header guarantees the names and type bindings. The first
+        // delivered row still determines the unprojected output width.
+        if (_profile.Projection is null)
             _workerLayout = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        }
 
         _buildOnWorker = build;
         return true;
     }
+
+    private bool HasStableOutputLayout(Configuration.SchemaDescriptor schema)
+        => _profile.Projection is { } projection
+            ? !HasRepeatedHeaders || (projection.UsesNames && schema.IsMatchingByName)
+            : _profile.Dialect.Header && !HasRepeatedHeaders;
 
     private bool HasRepeatedHeaders => _profile.Dialect.Header && _profile.Dialect.HeaderRepeat;
 
