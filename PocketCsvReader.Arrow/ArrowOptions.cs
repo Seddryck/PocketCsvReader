@@ -14,7 +14,7 @@ public sealed class ArrowOptions
     /// <summary>Gets whether eligible parallel CSV reads convert rows on the CSV workers.</summary>
     /// <remarks>
     /// Defaults to true. The CSV reader configuration controls parallelism and input ordering.
-    /// Worker conversion requires a typed projection with a stable schema across inputs.
+    /// Worker conversion requires a typed schema with a stable projection or a shared header and a full first row.
     /// <see cref="PocketCsvReader.Configuration.CsvReaderBuilder.WithoutBuildBatchesOnWorkers"/>
     /// disables worker conversion for the reader, even when this option is true.
     /// Delivery-order operations such as row numbers and global skip/take use consumer conversion.

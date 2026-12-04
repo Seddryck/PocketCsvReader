@@ -9,14 +9,17 @@ public class CsvParallelBatchTests
 {
     private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(10);
 
-    [TestCase(false)]
-    [TestCase(true)]
-    public void BuilderOptOutTakesPrecedenceOverWorkerOutputRequest(bool optOut)
+    [TestCase(false, false)]
+    [TestCase(true, false)]
+    [TestCase(false, true)]
+    [TestCase(true, true)]
+    public void BuilderOptOutTakesPrecedenceOverWorkerOutputRequest(bool optOut, bool sharedHeader)
     {
         var builder = new CsvReaderBuilder()
-            .WithDialect(dialect => dialect.WithHeader())
-            .WithSchema(schema => schema.Named().WithField<int>("Id"))
-            .WithProjection("Id");
+            .WithDialect(dialect => dialect.WithHeader().WithHeaderRepeat(!sharedHeader))
+            .WithSchema(schema => schema.Named().WithField<int>("Id"));
+        if (!sharedHeader)
+            builder.WithProjection("Id");
         if (optOut)
             builder.WithoutBuildBatchesOnWorkers();
 
@@ -25,8 +28,38 @@ public class CsvParallelBatchTests
         using var reader = csv.ToDataReader(inputs);
 
         Assert.That(reader.ParallelBatch, Is.Not.Null);
-        Assert.That(reader.ParallelBatch!.TrySetWorkerOutput(static _ => throw new InvalidOperationException()),
+        Assert.That(reader.ParallelBatch!.TrySetWorkerOutput(static (_, _) => throw new InvalidOperationException()),
             Is.EqualTo(!optOut));
+    }
+
+    [TestCase("Id,Name\n1,Ada\n", true)]
+    [TestCase("Id,Name\n1\n", false)]
+    [TestCase("Id,Name\n", true)]
+    public async Task SharedHeaderUsesWorkerOutputWhenFirstDeliveredRowIsFull(string firstInput, bool expected)
+    {
+        var csv = new CsvReaderBuilder()
+            .WithDialect(dialect => dialect.WithHeader().WithoutHeaderRepeat().WithLineTerminator("\n"))
+            .WithSchema(schema => schema.Named().WithField<int>("Id").WithField<string>("Name"))
+            .WithParallelFiles(2)
+            .Build();
+        Func<Stream>[] inputs = [() => StreamOf(firstInput), () => StreamOf("2,Lin\n")];
+        await using var reader = csv.ToDataReader(inputs);
+        var parallel = reader.ParallelBatch!;
+
+        Assert.That(parallel.TrySetWorkerOutput(static (_, _) => new IgnoredWorkerOutput()), Is.True);
+        Assert.That(await parallel.ConfirmWorkerOutputAsync(useAsync: true, default).AsTask().WaitAsync(Timeout),
+            Is.EqualTo(expected));
+        if (!expected)
+        {
+            Assert.That(await reader.ReadAsync().WaitAsync(Timeout), Is.True);
+            Assert.That(reader.GetInt32(0), Is.EqualTo(1));
+        }
+    }
+
+    private sealed class IgnoredWorkerOutput : ICsvWorkerBatchBuilder
+    {
+        public bool Append(CsvDataReader row, CsvRowSource source) => false;
+        public IDisposable? Flush() => null;
     }
 
     [TestCase(CsvInputMode.DecodedChars, true)]

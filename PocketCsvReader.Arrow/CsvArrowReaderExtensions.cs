@@ -66,7 +66,8 @@ public static class CsvArrowReaderExtensions
         int batchSize = options.BatchSize;
         ArgumentOutOfRangeException.ThrowIfLessThan(batchSize, 1);
         using var reader = open();
-        if (TryUseWorkerOutput(reader, options) is { } parallel)
+        if (TryUseWorkerOutput(reader, options) is { } parallel
+            && parallel.ConfirmWorkerOutputAsync(useAsync: false, default).AsTask().GetAwaiter().GetResult())
         {
             using var delivery = new CsvWorkerArrowDelivery(parallel, batchSize);
             while (delivery.ReadAsync(useAsync: false, default).AsTask().GetAwaiter().GetResult() is { } batch)
@@ -94,7 +95,8 @@ public static class CsvArrowReaderExtensions
         ArgumentOutOfRangeException.ThrowIfLessThan(batchSize, 1);
         cancellationToken.ThrowIfCancellationRequested();
         await using var reader = open();
-        if (TryUseWorkerOutput(reader, options) is { } parallel)
+        if (TryUseWorkerOutput(reader, options) is { } parallel
+            && await parallel.ConfirmWorkerOutputAsync(useAsync: true, cancellationToken).ConfigureAwait(false))
         {
             using var delivery = new CsvWorkerArrowDelivery(parallel, batchSize);
             while (await delivery.ReadAsync(useAsync: true, cancellationToken).ConfigureAwait(false) is { } batch)
@@ -121,12 +123,12 @@ public static class CsvArrowReaderExtensions
             return null;
 
         int chunkSize = Math.Min(options.BatchSize, ArrowOptions.Default.BatchSize);
-        return parallel.TrySetWorkerOutput(row => new CsvArrowBatchBuilder(row, chunkSize)) ? parallel : null;
+        return parallel.TrySetWorkerOutput((row, width) => new CsvArrowBatchBuilder(row, chunkSize, width)) ? parallel : null;
     }
 
-    private sealed class CsvArrowBatchBuilder(CsvDataReader row, int chunkSize = 0) : ICsvWorkerBatchBuilder
+    private sealed class CsvArrowBatchBuilder(CsvDataReader row, int chunkSize = 0, int? width = null) : ICsvWorkerBatchBuilder
     {
-        private readonly ArrowBatchLayout _layout = ArrowBatchLayout.Create(row);
+        private readonly ArrowBatchLayout _layout = ArrowBatchLayout.Create(row, width ?? row.FieldCount);
         private readonly List<CsvRowSource> _sources = [];
         private ArrowBatchBuilder? _batch;
 

@@ -110,8 +110,6 @@ internal static class CsvArrowWorkerBenchmark
                 || !projection.SequenceEqual(data.Schema.FieldsList.Select(field => field.Name)))
                 throw new InvalidDataException("Unexpected Arrow batch shape.");
 
-            var ids = (Int32Array)data.Column(0);
-            var names = (StringArray)data.Column(1);
             for (int row = 0; row < data.Length; row++, delivered++)
             {
                 var location = batch.Sources.Span[row];
@@ -121,17 +119,26 @@ internal static class CsvArrowWorkerBenchmark
                     throw new InvalidDataException("Unexpected CSV source metadata.");
 
                 int id = starts[file] + next[file] - 1;
-                if (locations[id] is not null || (ordered && id != delivered) || ids.GetValue(row) != id
-                    || names.GetString(row) != $"name {id % 101}, café"
-                    || (projection.Length == 4 && (((Int32Array)data.Column(2)).GetValue(row) != id % 1000
-                        || ((StringArray)data.Column(3)).GetString(row) != $"group-{id % 11}")))
-                    throw new InvalidDataException("Unexpected Arrow row data or order.");
+                if (locations[id] is not null || (ordered && id != delivered))
+                    throw new InvalidDataException("Unexpected Arrow row order.");
+                ValidateRow(data, row, id);
                 locations[id] = location;
             }
         }
 
         if (!next.SequenceEqual(sizes))
             throw new InvalidDataException("Unexpected CSV input row count.");
+    }
+
+    private static void ValidateRow(RecordBatch data, int row, int id)
+    {
+        if (((Int32Array)data.Column(0)).GetValue(row) != id
+            || ((StringArray)data.Column(1)).GetString(row) != $"name {id % 101}, café")
+            throw new InvalidDataException("Unexpected Arrow row data.");
+
+        if (data.ColumnCount == 4 && (((Int32Array)data.Column(2)).GetValue(row) != id % 1000
+            || ((StringArray)data.Column(3)).GetString(row) != $"group-{id % 11}"))
+            throw new InvalidDataException("Unexpected Arrow row data.");
     }
 
     private static async Task<Sample> Measure(IAsyncEnumerable<CsvArrowBatch> batches, int expectedRows)

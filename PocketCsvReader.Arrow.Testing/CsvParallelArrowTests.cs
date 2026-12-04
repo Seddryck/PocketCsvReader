@@ -56,6 +56,114 @@ public class CsvParallelArrowTests
         }
     }
 
+    [TestCase(true, true)]
+    [TestCase(true, false)]
+    [TestCase(false, true)]
+    [TestCase(false, false)]
+    public async Task SharedHeaderAllColumnsPreserveBatchShape(bool ordered, bool asynchronous)
+    {
+        var csv = new CsvReaderBuilder()
+            .WithDialect(dialect => dialect.WithHeader().WithoutHeaderRepeat().WithLineTerminator("\n").WithNullSequence("NULL"))
+            .WithSchema(schema => schema.Named().WithField<int>("Id").WithField<string>("Name"))
+            .WithParallelFiles(3, ordered)
+            .Build();
+
+        Func<Stream>[] inputs =
+        [
+            () => Input("Id,Name\n1,Ada\n2,NULL\n"),
+            () => Input(""),
+            () => Input("3,Lin\n4,Grace\n5,NULL\n")
+        ];
+        var rows = new List<(int? Id, string? Name, int Input)>();
+        var sizes = new List<int>();
+        if (asynchronous)
+        {
+            await foreach (var batch in csv.ToArrowBatchesAsync(inputs, batchSize: 3))
+                Check(batch);
+        }
+        else
+        {
+            foreach (var batch in csv.ToArrowBatches(inputs, batchSize: 3))
+                Check(batch);
+        }
+
+        Assert.That(sizes, Is.EqualTo(new[] { 3, 2 }));
+        (int? Id, string? Name, int Input)[] expected = [(1, "Ada", 0), (2, null, 0), (3, "Lin", 2), (4, "Grace", 2), (5, null, 2)];
+        Assert.That(rows.OrderBy(row => row.Id), Is.EqualTo(expected));
+        if (ordered)
+            Assert.That(rows, Is.EqualTo(expected));
+
+        void Check(CsvArrowBatch batch)
+        {
+            using (batch)
+            {
+                sizes.Add(batch.Batch.Length);
+                Assert.That(batch.Batch.Schema.FieldsList.Select(field => field.Name), Is.EqualTo(new[] { "Id", "Name" }));
+                var ids = (Int32Array)batch.Batch.Column(0);
+                var names = (StringArray)batch.Batch.Column(1);
+                for (int i = 0; i < batch.Batch.Length; i++)
+                    rows.Add((ids.GetValue(i), names.GetString(i), batch.Sources.Span[i].InputIndex));
+            }
+        }
+    }
+
+    [TestCase(true)]
+    [TestCase(false)]
+    public void SharedHeaderPreservesTheSchemaOfAShortFirstRow(bool builderOptOut)
+    {
+        var builder = new CsvReaderBuilder()
+            .WithDialect(dialect => dialect.WithHeader().WithoutHeaderRepeat().WithLineTerminator("\n"))
+            .WithSchema(schema => schema.Named().WithField<int>("Id").WithField<string>("Name"))
+            .WithParallelFiles(2);
+        if (builderOptOut)
+            builder.WithoutBuildBatchesOnWorkers();
+
+        using var batch = builder.Build().ToArrowBatches(new Stream[]
+        {
+            Input("Id,Name\n1\n"),
+            Input("2,Lin\n")
+        }, new ArrowOptions { BuildBatchesOnWorkers = true }).Single();
+
+        Assert.That(batch.Batch.Schema.FieldsList.Select(field => field.Name), Is.EqualTo(new[] { "Id" }));
+        Assert.That(((Int32Array)batch.Batch.Column(0)).Values.ToArray(), Is.EqualTo(new[] { 1, 2 }));
+    }
+
+    [TestCase(true)]
+    [TestCase(false)]
+    public void SharedHeaderDoesNotShrinkTheLayoutWhenALaterInputStartsWithAShortRow(bool buildOnWorkers)
+    {
+        var csv = new CsvReaderBuilder()
+            .WithDialect(dialect => dialect.WithHeader().WithoutHeaderRepeat().WithLineTerminator("\n"))
+            .WithParserOptimizations(new(ExtendIncompleteRecords: true))
+            .WithSchema(schema => schema.Named().WithField<int>("Id").WithField<string>("Name"))
+            .WithParallelFiles(2)
+            .Build();
+        Func<Stream>[] inputs = [() => Input("Id,Name\n1,Ada\n"), () => Input("2\n3,Lin\n")];
+
+        Assert.That(() => csv.ToArrowBatches(inputs, new ArrowOptions { BuildBatchesOnWorkers = buildOnWorkers }).Single(),
+            Throws.TypeOf<ArgumentOutOfRangeException>());
+    }
+
+    [Test]
+    public void AllColumnsWithRepeatedHeadersKeepTheConsumerLayout()
+    {
+        var csv = new CsvReaderBuilder()
+            .WithDialect(dialect => dialect.WithHeader().WithLineTerminator("\n"))
+            .WithSchema(schema => schema.Named().WithField<string>("Left").WithField<string>("Right"))
+            .WithParallelFiles(2)
+            .Build();
+
+        using var batch = csv.ToArrowBatches(new Stream[]
+        {
+            Input("Left,Right\nA,B\n"),
+            Input("Right,Left\nC,D\n")
+        }).Single();
+
+        Assert.That(batch.Batch.Schema.FieldsList.Select(field => field.Name), Is.EqualTo(new[] { "Left", "Right" }));
+        var first = (StringArray)batch.Batch.Column(0);
+        Assert.That(new[] { first.GetString(0), first.GetString(1) }, Is.EqualTo(new[] { "A", "C" }));
+    }
+
     [Test]
     public void SyncBatchesKeepGlobalWindowAndGeneratedNumbers()
     {
@@ -119,8 +227,9 @@ public class CsvParallelArrowTests
         Assert.That(firstInput.CanRead || secondInput.CanRead, Is.False);
     }
 
-    [Test]
-    public async Task CancellingWhileWaitingForAWorkerStopsInputAcquisition()
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task CancellingWhileWaitingForAWorkerStopsInputAcquisition(bool sharedHeader)
     {
         var firstInput = Input("Id\n10\n");
         var waiting = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -136,7 +245,7 @@ public class CsvParallelArrowTests
                 return Stream.Null;
             }
         ];
-        await using var batches = Builder().Build().ToArrowBatchesAsync(
+        await using var batches = Builder(sharedHeader).Build().ToArrowBatchesAsync(
             inputs, batchSize: 2, cancellation.Token).GetAsyncEnumerator();
         var read = batches.MoveNextAsync().AsTask();
         try
@@ -169,11 +278,15 @@ public class CsvParallelArrowTests
         Assert.That(firstInput.CanRead, Is.False);
     }
 
-    private static CsvReaderBuilder Builder() => new CsvReaderBuilder()
-        .WithDialect(dialect => dialect.WithHeader().WithLineTerminator("\n"))
-        .WithSchema(schema => schema.Named().WithField<int>("Id"))
-        .WithProjection("Id")
-        .WithBatchParallelism(2);
+    private static CsvReaderBuilder Builder(bool sharedHeader = false)
+    {
+        var builder = new CsvReaderBuilder()
+            .WithDialect(dialect => dialect.WithHeader().WithHeaderRepeat(!sharedHeader).WithLineTerminator("\n"))
+            .WithSchema(schema => schema.Named().WithField<int>("Id"))
+            .WithBatchParallelism(2);
+
+        return sharedHeader ? builder : builder.WithProjection("Id");
+    }
 
     private static MemoryStream Input(string content) => new(Encoding.UTF8.GetBytes(content));
 }

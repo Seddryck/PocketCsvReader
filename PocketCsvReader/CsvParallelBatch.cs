@@ -30,7 +30,10 @@ internal sealed class CsvParallelBatch : IAsyncDisposable
     private readonly CsvDataReader _cursor;
     private readonly Utf8FieldBuffer _decoder = new();
     private readonly object _lifecycle = new();
-    private Func<CsvDataReader, ICsvWorkerBatchBuilder>? _buildOnWorker;
+    private Func<CsvDataReader, int, ICsvWorkerBatchBuilder>? _buildOnWorker;
+    private TaskCompletionSource<LayoutProbe?>? _workerLayout;
+    private Channel<IDisposable>? _firstWorkerOutput;
+    private bool _firstWorkerOutputRead;
     private Task? _workers;
     private Task? _cleanup;
     private Task? _cancellation;
@@ -61,32 +64,60 @@ internal sealed class CsvParallelBatch : IAsyncDisposable
     public CsvDataReader? Current => CurrentSource is not null ? _cursor : null;
     public CsvRowSource? CurrentSource { get; private set; }
 
-    internal bool TrySetWorkerOutput(Func<CsvDataReader, ICsvWorkerBatchBuilder> build)
+    internal bool TrySetWorkerOutput(Func<CsvDataReader, int, ICsvWorkerBatchBuilder> build)
     {
-        if (!_profile.BuildBatchesOnWorkers)
+        if (!_profile.BuildBatchesOnWorkers || HasDeliveryOrderOperations()
+            || _profile.Schema is not { ComputedFields.Length: 0 } schema || HasUserParsers(schema))
             return false;
 
-        // Keep delivery-order operations and user callbacks on the consumer.
-        if (_profile.RowNumber is not null || _profile.Skip != 0 || _profile.Take is not null
-            || _profile.Filters.Count != 0 || _profile.Parsers is not null
-            || _profile.ParserOptimizations.PoolString is not null
-            || _profile.Schema is not { ComputedFields.Length: 0 } schema
-            || schema.Fields.Any(field => field.Parse is not null || field.SpanParse is not null))
-            return false;
+        if (_profile.Projection is { } projection)
+        {
+            if (HasRepeatedHeaders && (!projection.UsesNames || !schema.IsMatchingByName))
+                return false;
+        }
+        else
+        {
+            // A shared header guarantees the names and type bindings. The first
+            // delivered row still determines the unprojected output width.
+            if (!_profile.Dialect.Header || HasRepeatedHeaders)
+                return false;
 
-        // Projection fixes the output width, including for short records. With
-        // repeated headers, bind both the projection and types by name so that
-        // each worker produces the same schema even if source columns move.
-        if (_profile.Projection is not { } projection
-            || (_profile.Dialect.Header && _profile.Dialect.HeaderRepeat
-                && (!projection.UsesNames || !schema.IsMatchingByName)))
-            return false;
+            _workerLayout = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        }
 
         _buildOnWorker = build;
         return true;
     }
 
-    internal async ValueTask<IDisposable?> ReadOutputAsync(bool useAsync, CancellationToken token)
+    private bool HasRepeatedHeaders => _profile.Dialect.Header && _profile.Dialect.HeaderRepeat;
+
+    private bool HasDeliveryOrderOperations()
+        => _profile.RowNumber is not null || _profile.Skip != 0 || _profile.Take is not null || _profile.Filters.Count != 0;
+
+    private bool HasUserParsers(Configuration.SchemaDescriptor schema)
+        => _profile.Parsers is not null || _profile.ParserOptimizations.PoolString is not null
+            || schema.Fields.Any(field => field.Parse is not null || field.SpanParse is not null);
+
+    internal async ValueTask<bool> ConfirmWorkerOutputAsync(bool useAsync, CancellationToken token)
+    {
+        if (_workerLayout is not { } decision)
+            return true;
+
+        var probe = (LayoutProbe?)await ReadOutputAsync(useAsync, token, probeOnly: true).ConfigureAwait(false);
+        if (probe is not { CanBuild: true })
+        {
+            decision.TrySetResult(null);
+            return false;
+        }
+
+        // Deliver the winning worker's first chunk first, including with unordered input.
+        _firstWorkerOutput = probe.FirstOutput = CreateQueue<IDisposable>(1, singleWriter: true);
+        decision.TrySetResult(probe);
+        return true;
+    }
+
+    internal async ValueTask<IDisposable?> ReadOutputAsync(bool useAsync, CancellationToken token,
+        bool probeOnly = false)
     {
         try
         {
@@ -99,7 +130,7 @@ internal sealed class CsvParallelBatch : IAsyncDisposable
                 _workers ??= StartWorkers(useAsync);
             }
 
-            var batch = await ReadBatchAsync().ConfigureAwait(false);
+            var batch = await ReadWorkerPayloadAsync(probeOnly).ConfigureAwait(false);
             if (batch is not null)
             {
                 if (!token.IsCancellationRequested && !_stopToken.IsCancellationRequested)
@@ -149,7 +180,7 @@ internal sealed class CsvParallelBatch : IAsyncDisposable
 
             while (true)
             {
-                var next = (RowBatch?)await ReadBatchAsync().ConfigureAwait(false);
+                var next = (RowBatch?)await ReadPayloadAsync().ConfigureAwait(false);
                 if (next is null)
                 {
                     await DisposeAsync().ConfigureAwait(false);
@@ -209,6 +240,31 @@ internal sealed class CsvParallelBatch : IAsyncDisposable
         _currentBatch = null;
         ReturnBatch(batch);
         return false;
+    }
+
+    private async ValueTask<IDisposable?> ReadWorkerPayloadAsync(bool probeOnly)
+    {
+        if (probeOnly)
+            return await ReadBatchAsync().ConfigureAwait(false);
+
+        if (!_firstWorkerOutputRead && _firstWorkerOutput is { } first)
+        {
+            _firstWorkerOutputRead = true;
+            return await TakeAsync(first.Reader).ConfigureAwait(false);
+        }
+
+        return await ReadPayloadAsync().ConfigureAwait(false);
+    }
+
+    private async ValueTask<IDisposable?> ReadPayloadAsync()
+    {
+        IDisposable? payload;
+        do
+        {
+            payload = await ReadBatchAsync().ConfigureAwait(false);
+        }
+        while (payload is LayoutProbe);
+        return payload;
     }
 
     private async ValueTask<IDisposable?> ReadBatchAsync()
@@ -318,104 +374,16 @@ internal sealed class CsvParallelBatch : IAsyncDisposable
     private async Task RunInputAsync(CsvBatchInput input, int index, string[]? inherited,
         TaskCompletionSource<string[]?>? schema, ChannelWriter<IDisposable> output, bool useAsync)
     {
-        var owned = new OwnedInput();
-        RowBatch? batch = null;
+        var owned = new OwnedInput { Stream = input.Stream };
         try
         {
-            // An eager stream has already transferred into this worker even if it was cancelled before starting.
-            owned.Stream = input.Stream;
-            _stopToken.ThrowIfCancellationRequested();
-            if (owned.Stream is null)
-            {
-                var open = input.Open ?? throw new InvalidOperationException("A stream factory is null.");
-                owned.Stream = await open(_stopToken).ConfigureAwait(false);
-            }
-            var stream = owned.Stream ?? throw new InvalidOperationException("A stream factory returned null.");
-            if (!stream.CanRead)
-                throw new InvalidOperationException("A stream factory returned an unreadable stream.");
-
+            var stream = await OpenInputAsync(input, owned).ConfigureAwait(false);
             using var interrupt = useAsync ? default : _stopToken.UnsafeRegister(static state =>
                 ((OwnedInput)state!).Interrupt(), owned);
 
             _stopToken.ThrowIfCancellationRequested();
-            var reader = new CsvDataReader(stream, _profile, leaveOpen: true);
-            try
-            {
-                await reader.PrepareBatchInputAsync(inherited, useAsync, _stopToken, copyRows: _buildOnWorker is null).ConfigureAwait(false);
-                if (schema is not null && reader.SourceHeaders is { } headers)
-                {
-                    schema.TrySetResult(headers);
-                    schema = null;
-                }
-
-                ICsvWorkerBatchBuilder? workerBatch = null;
-                int rowLimit = FirstBatchRows;
-                while (!_stopToken.IsCancellationRequested && (useAsync
-                    ? await reader.ReadBatchInputAsync(_stopToken).ConfigureAwait(false)
-                    : reader.ReadBatchInput()))
-                {
-                    var sourceHeaders = reader.SourceHeaders!;
-                    if (schema is not null)
-                    {
-                        schema.TrySetResult(sourceHeaders);
-                        schema = null;
-                    }
-
-                    if (_buildOnWorker is { } build)
-                    {
-                        reader.ActivateWorkerRow();
-                        IDisposable? complete;
-                        try
-                        {
-                            workerBatch ??= build(reader);
-                            complete = workerBatch.Append(reader, reader.GetBatchSource(index, input.FileName))
-                                ? workerBatch.Flush() : null;
-                        }
-                        catch (Exception exception)
-                        {
-                            Fail(exception);
-                            return;
-                        }
-
-                        if (complete is not null)
-                            await PublishAsync(output, complete).ConfigureAwait(false);
-                        continue;
-                    }
-
-                    batch ??= new RowBatch(sourceHeaders, rowLimit);
-                    batch.Add(reader.CopyBatchInput(batch.Storage, index, input.FileName));
-                    if (batch.Count == rowLimit || batch.StorageBytes >= CsvBatchStorage.StorageLimit)
-                    {
-                        var ready = batch;
-                        batch = null;
-                        await PublishAsync(output, ready).ConfigureAwait(false);
-                        rowLimit = LaterBatchRows;
-                    }
-                }
-
-                schema?.TrySetResult(reader.SourceHeaders);
-                if (workerBatch is not null && !_stopToken.IsCancellationRequested)
-                {
-                    IDisposable? complete;
-                    try { complete = workerBatch.Flush(); }
-                    catch (Exception exception) { Fail(exception); return; }
-
-                    if (complete is not null)
-                        await PublishAsync(output, complete).ConfigureAwait(false);
-                }
-                if (batch is { } tail)
-                {
-                    batch = null;
-                    await PublishAsync(output, tail).ConfigureAwait(false);
-                }
-            }
-            finally
-            {
-                if (useAsync)
-                    await reader.DisposeAsync().ConfigureAwait(false);
-                else
-                    reader.Dispose();
-            }
+            await ProcessInputAsync(stream, new(index, input.FileName), inherited, schema, output, useAsync)
+                .ConfigureAwait(false);
         }
         catch (Exception exception)
         {
@@ -423,7 +391,6 @@ internal sealed class CsvParallelBatch : IAsyncDisposable
         }
         finally
         {
-            batch?.Dispose();
             try { await owned.ReleaseAsync(useAsync).ConfigureAwait(false); }
             catch (Exception exception) { ReportInputFailure(exception, index, input.FileName); }
             if (_ordered is null)
@@ -432,6 +399,163 @@ internal sealed class CsvParallelBatch : IAsyncDisposable
                 output.TryComplete();
         }
     }
+
+    private async ValueTask<Stream> OpenInputAsync(CsvBatchInput input, OwnedInput owned)
+    {
+        _stopToken.ThrowIfCancellationRequested();
+        if (owned.Stream is null)
+        {
+            var open = input.Open ?? throw new InvalidOperationException("A stream factory is null.");
+            owned.Stream = await open(_stopToken).ConfigureAwait(false);
+        }
+
+        var stream = owned.Stream ?? throw new InvalidOperationException("A stream factory returned null.");
+        if (!stream.CanRead)
+            throw new InvalidOperationException("A stream factory returned an unreadable stream.");
+        return stream;
+    }
+
+    private async Task ProcessInputAsync(Stream stream, InputLocation input, string[]? inherited,
+        TaskCompletionSource<string[]?>? schema, ChannelWriter<IDisposable> output, bool useAsync)
+    {
+        var reader = new CsvDataReader(stream, _profile, leaveOpen: true);
+        try
+        {
+            await reader.PrepareBatchInputAsync(inherited, useAsync, _stopToken, copyRows: _buildOnWorker is null)
+                .ConfigureAwait(false);
+            var headers = reader.SourceHeaders;
+            if (headers is not null)
+                schema?.TrySetResult(headers);
+
+            bool hasRow = await ReadInputRowAsync(reader, useAsync).ConfigureAwait(false);
+            schema?.TrySetResult(reader.SourceHeaders);
+            if (hasRow)
+            {
+                bool hasSharedHeader = headers is { Length: > 0 } && (input.Index == 0 || inherited is { Length: > 0 });
+                await ProcessRowsAsync(reader, input, output, useAsync, hasSharedHeader).ConfigureAwait(false);
+            }
+        }
+        finally
+        {
+            if (useAsync)
+                await reader.DisposeAsync().ConfigureAwait(false);
+            else
+                reader.Dispose();
+        }
+    }
+
+    private async Task ProcessRowsAsync(CsvDataReader reader, InputLocation input, ChannelWriter<IDisposable> output,
+        bool useAsync, bool hasSharedHeader)
+    {
+        if (_buildOnWorker is { } build)
+        {
+            var (enabled, first) = await ChooseWorkerLayoutAsync(reader, output, hasSharedHeader).ConfigureAwait(false);
+            if (enabled)
+            {
+                await BuildWorkerBatchesAsync(reader, input, output, useAsync, build, first).ConfigureAwait(false);
+                return;
+            }
+        }
+
+        await CopyRowBatchesAsync(reader, input, output, useAsync).ConfigureAwait(false);
+    }
+
+    private async ValueTask<(bool Enabled, Channel<IDisposable>? First)> ChooseWorkerLayoutAsync(
+        CsvDataReader reader, ChannelWriter<IDisposable> output, bool hasSharedHeader)
+    {
+        if (_workerLayout is not { } decision)
+            return (true, null);
+
+        LayoutProbe? probe = null;
+        if (!decision.Task.IsCompleted)
+        {
+            probe = new(hasSharedHeader && reader.FieldCount == reader.SourceHeaders!.Length);
+            await PublishAsync(output, probe).ConfigureAwait(false);
+        }
+
+        var chosen = await decision.Task.WaitAsync(_stopToken).ConfigureAwait(false);
+        return (chosen is not null, ReferenceEquals(probe, chosen) ? chosen?.FirstOutput : null);
+    }
+
+    private async Task BuildWorkerBatchesAsync(CsvDataReader reader, InputLocation input,
+        ChannelWriter<IDisposable> output, bool useAsync, Func<CsvDataReader, int, ICsvWorkerBatchBuilder> build,
+        Channel<IDisposable>? first)
+    {
+        int width = _workerLayout is null ? reader.FieldCount : reader.SourceHeaders!.Length;
+        ICsvWorkerBatchBuilder? builder = null;
+        do
+        {
+            reader.ActivateWorkerRow();
+            IDisposable? complete;
+            try
+            {
+                builder ??= build(reader, width);
+                complete = builder.Append(reader, reader.GetBatchSource(input.Index, input.FileName))
+                    ? builder.Flush() : null;
+            }
+            catch (Exception exception)
+            {
+                Fail(exception);
+                return;
+            }
+
+            if (complete is not null)
+            {
+                await PublishAsync(first?.Writer ?? output, complete).ConfigureAwait(false);
+                first = null;
+            }
+        }
+        while (await ReadInputRowAsync(reader, useAsync).ConfigureAwait(false));
+
+        if (!_stopToken.IsCancellationRequested)
+            await FlushWorkerBatchAsync(builder, first?.Writer ?? output).ConfigureAwait(false);
+    }
+
+    private async ValueTask FlushWorkerBatchAsync(ICsvWorkerBatchBuilder builder, ChannelWriter<IDisposable> output)
+    {
+        IDisposable? complete;
+        try { complete = builder.Flush(); }
+        catch (Exception exception) { Fail(exception); return; }
+
+        if (complete is not null)
+            await PublishAsync(output, complete).ConfigureAwait(false);
+    }
+
+    private async Task CopyRowBatchesAsync(CsvDataReader reader, InputLocation input, ChannelWriter<IDisposable> output, bool useAsync)
+    {
+        RowBatch? batch = null;
+        int rowLimit = FirstBatchRows;
+        try
+        {
+            do
+            {
+                batch ??= new RowBatch(reader.SourceHeaders!, rowLimit);
+                batch.Add(reader.CopyBatchInput(batch.Storage, input.Index, input.FileName));
+                if (batch.Count == rowLimit || batch.StorageBytes >= CsvBatchStorage.StorageLimit)
+                {
+                    var ready = batch;
+                    batch = null;
+                    await PublishAsync(output, ready).ConfigureAwait(false);
+                    rowLimit = LaterBatchRows;
+                }
+            }
+            while (await ReadInputRowAsync(reader, useAsync).ConfigureAwait(false));
+
+            if (batch is { } tail)
+            {
+                batch = null;
+                await PublishAsync(output, tail).ConfigureAwait(false);
+            }
+        }
+        finally
+        {
+            batch?.Dispose();
+        }
+    }
+
+    private ValueTask<bool> ReadInputRowAsync(CsvDataReader reader, bool useAsync)
+        => _stopToken.IsCancellationRequested ? ValueTask.FromResult(false)
+            : useAsync ? reader.ReadBatchInputAsync(_stopToken) : ValueTask.FromResult(reader.ReadBatchInput());
 
     private void ReportInputFailure(Exception exception, int index, string? filename)
     {
@@ -539,6 +663,8 @@ internal sealed class CsvParallelBatch : IAsyncDisposable
             }
             if (_ready is { } ready)
                 Drain(ready.Reader);
+            if (_firstWorkerOutput is { } first)
+                Drain(first.Reader);
             _stop.Dispose();
         }
     }
@@ -574,6 +700,15 @@ internal sealed class CsvParallelBatch : IAsyncDisposable
             Storage.Dispose();
             ArrayPool<CsvParallelRow>.Shared.Return(Rows, clearArray: true);
         }
+    }
+
+    private readonly record struct InputLocation(int Index, string? FileName);
+
+    private sealed class LayoutProbe(bool canBuild) : IDisposable
+    {
+        public bool CanBuild { get; } = canBuild;
+        public Channel<IDisposable>? FirstOutput { get; set; }
+        public void Dispose() { }
     }
 
     private sealed class OwnedInput
