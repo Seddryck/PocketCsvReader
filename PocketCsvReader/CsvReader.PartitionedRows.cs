@@ -33,27 +33,9 @@ public partial class CsvReader
                     maxDegreeOfParallelism, useAsync: false, cancellationToken));
                 if (bounds is { Count: > 2 })
                 {
-                    var batches = ReadOrderedPartitions(file, bounds, map, useAsync: false, cancellationToken).GetAsyncEnumerator();
-                    try
-                    {
-                        while (Wait(batches.MoveNextAsync()))
-                        {
-                            var batch = batches.Current;
-                            for (int i = 0; i < batch.Count; i++)
-                            {
-                                cancellationToken.ThrowIfCancellationRequested();
-                                yield return batch.Values[i];
-                            }
-                        }
-                    }
-                    finally
-                    {
-                        var dispose = batches.DisposeAsync();
-                        if (dispose.IsCompletedSuccessfully)
-                            dispose.GetAwaiter().GetResult();
-                        else
-                            dispose.AsTask().GetAwaiter().GetResult();
-                    }
+                    foreach (var value in ReadBatchValues(
+                        ReadOrderedPartitions(file, bounds, map, useAsync: false, cancellationToken), cancellationToken))
+                        yield return value;
                     yield break;
                 }
             }
@@ -87,14 +69,8 @@ public partial class CsvReader
                     maxDegreeOfParallelism, useAsync: true, token).ConfigureAwait(false);
                 if (bounds is { Count: > 2 })
                 {
-                    await foreach (var batch in ReadOrderedPartitions(file, bounds, map, useAsync: true, token).ConfigureAwait(false))
-                    {
-                        for (int i = 0; i < batch.Count; i++)
-                        {
-                            token.ThrowIfCancellationRequested();
-                            yield return batch.Values[i];
-                        }
-                    }
+                    await foreach (var value in ReadPartitionValuesAsync(file, bounds, map, token).ConfigureAwait(false))
+                        yield return value;
                     yield break;
                 }
             }
@@ -103,6 +79,19 @@ public partial class CsvReader
             await using var reader = new CsvDataReader(stream, Profile, leaveOpen: true);
             while (await reader.ReadAsync(token).ConfigureAwait(false))
                 yield return map(reader);
+        }
+    }
+
+    private async IAsyncEnumerable<T> ReadPartitionValuesAsync<T>(SafeFileHandle file, List<long> bounds,
+        Func<IDataRecord, T> map, [EnumeratorCancellation] CancellationToken token)
+    {
+        await foreach (var batch in ReadOrderedPartitions(file, bounds, map, useAsync: true, token).ConfigureAwait(false))
+        {
+            for (int i = 0; i < batch.Count; i++)
+            {
+                token.ThrowIfCancellationRequested();
+                yield return batch.Values[i];
+            }
         }
     }
 
@@ -135,10 +124,10 @@ public partial class CsvReader
                     SingleWriter = true,
                 });
                 outputs.Add(output);
-                long start = bounds[i];
-                long end = bounds[i + 1];
-                bool first = i == 0;
-                workers.Add(Task.Run(() => ProducePartition(file, start, end, first, headers, output.Writer, map, useAsync, token)));
+                var range = new PartitionRange(bounds[i], bounds[i + 1], IsFirst: i == 0);
+                // Every producer must run its completion logic, even if cancellation has already started.
+                workers.Add(Task.Run(() => ProducePartition(file, range, headers, output.Writer, map, useAsync, token),
+                    CancellationToken.None));
             }
 
             foreach (var output in outputs)
@@ -149,26 +138,29 @@ public partial class CsvReader
         }
         finally
         {
-            stop.Cancel();
+            await stop.CancelAsync().ConfigureAwait(false);
             // The caller owns the shared handle until every partition is done.
             await Task.WhenAll(workers).ConfigureAwait(false);
         }
     }
 
-    private async Task ProducePartition<T>(SafeFileHandle file, long start, long end, bool first,
+    private readonly record struct PartitionRange(long Start, long End, bool IsFirst);
+
+    private async Task ProducePartition<T>(SafeFileHandle file, PartitionRange range,
         TaskCompletionSource<string[]?> headers, ChannelWriter<RowWorkResult<T>> output,
         Func<IDataRecord, T> map, bool useAsync, CancellationToken token)
     {
+        bool publishHeaders = range.IsFirst;
         Exception? error = null;
         T[]? values = null;
         int count = 0;
         try
         {
-            var inherited = first ? null : await headers.Task.WaitAsync(token).ConfigureAwait(false);
-            if (!first && inherited is null)
+            var inherited = publishHeaders ? null : await headers.Task.WaitAsync(token).ConfigureAwait(false);
+            if (!publishHeaders && inherited is null)
                 return;
 
-            using var input = new CsvPartitionStream(file, start, end);
+            using var input = new CsvPartitionStream(file, range.Start, range.End);
             await using var reader = new CsvDataReader(input, Profile);
             if (inherited is not null)
                 reader.SetHeaders(inherited);
@@ -177,12 +169,12 @@ public partial class CsvReader
             while (true)
             {
                 token.ThrowIfCancellationRequested();
-                bool hasRow = useAsync ? await reader.ReadAsync(token).ConfigureAwait(false) : reader.Read();
-                if (first)
+                bool hasRow = await ReadRow(reader, useAsync, token).ConfigureAwait(false);
+                if (publishHeaders)
                 {
                     // A long header can occupy the entire first range.
                     headers.TrySetResult(reader.SourceHeaders);
-                    first = false;
+                    publishHeaders = false;
                 }
                 if (!hasRow)
                     break;
@@ -206,20 +198,26 @@ public partial class CsvReader
         }
         finally
         {
-            if (first)
+            if (publishHeaders)
                 headers.TrySetResult(null);
-            try
-            {
-                if (count != 0 && !token.IsCancellationRequested)
-                    await output.WriteAsync(new(values!, count), token).ConfigureAwait(false);
-            }
-            catch (OperationCanceledException) when (token.IsCancellationRequested)
-            {
-            }
-            finally
-            {
-                output.TryComplete(error);
-            }
+            await CompletePartition(output, values, count, error, token).ConfigureAwait(false);
+        }
+    }
+    private static async Task CompletePartition<T>(ChannelWriter<RowWorkResult<T>> output, T[]? values,
+        int count, Exception? error, CancellationToken token)
+    {
+        try
+        {
+            if (count != 0 && !token.IsCancellationRequested)
+                await output.WriteAsync(new(values!, count), token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            // The consumer has stopped and will no longer drain the channel.
+        }
+        finally
+        {
+            output.TryComplete(error);
         }
     }
 }

@@ -43,17 +43,23 @@ internal sealed class CsvFilePartitions
     public static bool Supports(CsvProfile profile)
     {
         var dialect = profile.Dialect;
-        return profile.Resource?.Compression is null or ""
-            && (string.IsNullOrEmpty(profile.Resource?.Encoding) || string.Equals(profile.Resource.Encoding, Encoding.UTF8.WebName, StringComparison.OrdinalIgnoreCase))
+        return SupportsInput(profile) && SupportsDialect(dialect);
+    }
+
+    private static bool SupportsInput(CsvProfile profile)
+        => profile.Resource?.Compression is null or ""
+            && (string.IsNullOrEmpty(profile.Resource?.Encoding)
+                || string.Equals(profile.Resource.Encoding, Encoding.UTF8.WebName, StringComparison.OrdinalIgnoreCase))
             && !profile.TrackPosition && profile.RowNumber is null && profile.Skip == 0 && profile.Take is null
-            && profile.Filters.Count == 0 && Utf8RecordSource.Supports(profile)
-            && dialect.LineTerminator is "\r\n" or "\n"
+            && profile.Filters.Count == 0 && Utf8RecordSource.Supports(profile);
+
+    private static bool SupportsDialect(DialectDescriptor dialect)
+        => dialect.LineTerminator is "\r\n" or "\n"
             && dialect.Delimiter is not ('\r' or '\n') && dialect.QuoteChar is not ('\r' or '\n')
             && dialect.Delimiter != dialect.QuoteChar && dialect.EscapeChar is null
             && dialect.CommentChar is null && dialect.CommentRows is not { Length: > 0 }
             && !dialect.SkipInitialSpace
             && (!dialect.Header || dialect.HeaderRows is [> 0, ..]);
-    }
 
     public static async ValueTask<List<long>?> FindAsync(SafeFileHandle file, DialectDescriptor dialect,
         int degree, bool useAsync, CancellationToken token)
@@ -85,28 +91,34 @@ internal sealed class CsvFilePartitions
             }
 
             var planner = new CsvFilePartitions(length, degree, dialect);
-            planner._bounds.Add(bom);
-            planner._rowStart = bom;
-            if (!planner.Scan(buffer.AsSpan(bom, count - bom), bom))
-                return null;
-
-            long offset = count;
-            while (offset < length && planner._bounds.Count < degree)
-            {
-                count = await ReadAsync(file, buffer.AsMemory(0, (int)Math.Min(length - offset, ScanBufferSize)),
-                    offset, useAsync, token).ConfigureAwait(false);
-                if (!planner.Scan(buffer.AsSpan(0, count), offset))
-                    return null;
-                offset += count;
-            }
-
-            planner._bounds.Add(length);
-            return planner._bounds;
+            return await planner.FindQuotedAsync(file, buffer, bom, count, useAsync, token).ConfigureAwait(false);
         }
         finally
         {
             ArrayPool<byte>.Shared.Return(buffer);
         }
+    }
+
+    private async ValueTask<List<long>?> FindQuotedAsync(SafeFileHandle file, byte[] buffer, int bom,
+        int count, bool useAsync, CancellationToken token)
+    {
+        _bounds.Add(bom);
+        _rowStart = bom;
+        if (!Scan(buffer.AsSpan(bom, count - bom), bom))
+            return null;
+
+        long offset = count;
+        while (offset < _length && _bounds.Count < _degree)
+        {
+            count = await ReadAsync(file, buffer.AsMemory(0, (int)Math.Min(_length - offset, ScanBufferSize)),
+                offset, useAsync, token).ConfigureAwait(false);
+            if (!Scan(buffer.AsSpan(0, count), offset))
+                return null;
+            offset += count;
+        }
+
+        _bounds.Add(_length);
+        return _bounds;
     }
 
     private static async ValueTask<List<long>?> FindUnquotedAsync(SafeFileHandle file, long start, long end,
@@ -223,33 +235,9 @@ internal sealed class CsvFilePartitions
                 return false;
 
             if (current == _quote)
-            {
-                if (_quoted)
-                {
-                    _quoted = false;
-                    _closedQuote = position;
-                }
-                else if (position == _rowStart || previous == _delimiter || (_doubleQuote && position == _closedQuote + 1))
-                {
-                    _quoted = true;
-                }
-            }
+                ScanQuote(position, previous);
             else if (!_quoted)
-            {
-                if (current == (byte)'\r')
-                {
-                    _pendingCr = position;
-                }
-                else if (!_crlf || _pendingCr >= 0)
-                {
-                    _pendingCr = -2;
-                    _rowStart = position + 1;
-                    if (_rowsToHeader > 0)
-                        _rowsToHeader--;
-                    else if (_rowStart >= (_length / _degree) * _bounds.Count && _rowStart < _length)
-                        _bounds.Add(_rowStart);
-                }
-            }
+                ScanTerminator(position, current);
         }
 
         if (_pendingCr >= 0 && _pendingCr != offset + input.Length - 1)
@@ -257,6 +245,36 @@ internal sealed class CsvFilePartitions
         if (!input.IsEmpty)
             _previous = input[^1];
         return true;
+    }
+    private void ScanQuote(long position, byte previous)
+    {
+        if (_quoted)
+        {
+            _quoted = false;
+            _closedQuote = position;
+        }
+        else if (position == _rowStart || previous == _delimiter || (_doubleQuote && position == _closedQuote + 1))
+        {
+            _quoted = true;
+        }
+    }
+
+    private void ScanTerminator(long position, byte current)
+    {
+        if (current == (byte)'\r')
+        {
+            _pendingCr = position;
+            return;
+        }
+        if (_crlf && _pendingCr < 0)
+            return;
+
+        _pendingCr = -2;
+        _rowStart = position + 1;
+        if (_rowsToHeader > 0)
+            _rowsToHeader--;
+        else if (_rowStart >= (_length / _degree) * _bounds.Count && _rowStart < _length)
+            _bounds.Add(_rowStart);
     }
 }
 
