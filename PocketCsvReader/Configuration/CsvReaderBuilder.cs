@@ -13,6 +13,7 @@ public class CsvReaderBuilder : ReaderBuilder<CsvReaderBuilder>
     private int _batchParallelism = 1;
     private int _rowParallelism = 1;
     private bool _preserveBatchInputOrder = true;
+    private bool _buildBatchesOnWorkers = true;
 
     /// <summary>Configures concurrent file reads for multi-input CSV readers.</summary>
     /// <param name="maxDegreeOfParallelism">Maximum active input readers. One uses sequential reading.</param>
@@ -28,6 +29,14 @@ public class CsvReaderBuilder : ReaderBuilder<CsvReaderBuilder>
         ArgumentOutOfRangeException.ThrowIfLessThan(maxDegreeOfParallelism, 1);
         _batchParallelism = maxDegreeOfParallelism;
         _preserveBatchInputOrder = preserveInputOrder;
+        return this;
+    }
+
+    /// <summary>Builds Arrow batches on the consumer for this reader.</summary>
+    /// <remarks>This opt-out takes precedence over Arrow conversion options. CSV file parallelism still applies.</remarks>
+    public CsvReaderBuilder WithoutBuildBatchesOnWorkers()
+    {
+        _buildBatchesOnWorkers = false;
         return this;
     }
 
@@ -179,6 +188,7 @@ public class CsvReaderBuilder : ReaderBuilder<CsvReaderBuilder>
             Projection = _projection,
             RowNumber = _rowNumber,
             BatchParallelism = _batchParallelism,
+            BuildBatchesOnWorkers = _buildBatchesOnWorkers,
             RowParallelism = _rowParallelism,
             PreserveBatchInputOrder = _preserveBatchInputOrder
         };

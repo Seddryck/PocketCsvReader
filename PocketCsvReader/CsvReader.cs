@@ -90,6 +90,7 @@ namespace PocketCsvReader
                 Projection = profile.Projection,
                 RowNumber = profile.RowNumber,
                 BatchParallelism = profile.BatchParallelism,
+                BuildBatchesOnWorkers = profile.BuildBatchesOnWorkers,
                 RowParallelism = profile.RowParallelism,
                 PreserveBatchInputOrder = profile.PreserveBatchInputOrder
             };

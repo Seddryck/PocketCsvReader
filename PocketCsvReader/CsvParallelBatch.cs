@@ -63,6 +63,9 @@ internal sealed class CsvParallelBatch : IAsyncDisposable
 
     internal bool TrySetWorkerOutput(Func<CsvDataReader, ICsvWorkerBatchBuilder> build)
     {
+        if (!_profile.BuildBatchesOnWorkers)
+            return false;
+
         // Keep delivery-order operations and user callbacks on the consumer.
         if (_profile.RowNumber is not null || _profile.Skip != 0 || _profile.Take is not null
             || _profile.Filters.Count != 0 || _profile.Parsers is not null

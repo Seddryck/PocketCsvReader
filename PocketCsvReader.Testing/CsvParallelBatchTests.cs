@@ -9,6 +9,26 @@ public class CsvParallelBatchTests
 {
     private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(10);
 
+    [TestCase(false)]
+    [TestCase(true)]
+    public void BuilderOptOutTakesPrecedenceOverWorkerOutputRequest(bool optOut)
+    {
+        var builder = new CsvReaderBuilder()
+            .WithDialect(dialect => dialect.WithHeader())
+            .WithSchema(schema => schema.Named().WithField<int>("Id"))
+            .WithProjection("Id");
+        if (optOut)
+            builder.WithoutBuildBatchesOnWorkers();
+
+        var csv = builder.WithParallelFiles(2).Build();
+        Func<Stream>[] inputs = [() => StreamOf("Id\n1\n"), () => StreamOf("Id\n2\n")];
+        using var reader = csv.ToDataReader(inputs);
+
+        Assert.That(reader.ParallelBatch, Is.Not.Null);
+        Assert.That(reader.ParallelBatch!.TrySetWorkerOutput(static _ => throw new InvalidOperationException()),
+            Is.EqualTo(!optOut));
+    }
+
     [TestCase(CsvInputMode.DecodedChars, true)]
     [TestCase(CsvInputMode.DecodedChars, false)]
     [TestCase(CsvInputMode.Utf8Bytes, true)]
