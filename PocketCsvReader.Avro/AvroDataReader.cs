@@ -1,0 +1,323 @@
+using Apache.Arrow;
+using Apache.Arrow.Arrays;
+using Apache.Arrow.Ipc;
+using Apache.Arrow.Types;
+using System.Collections;
+using System.Data;
+using System.Data.Common;
+
+namespace PocketCsvReader.Avro;
+
+/// <summary>Reads typed rows from flat Avro columns, keeping at most one Arrow batch active.</summary>
+public sealed class AvroDataReader : DbDataReader
+{
+    private readonly IArrowArrayStream _stream;
+    private readonly Column[] _columns;
+    private RecordBatch? _batch;
+    private Utf8StringPool? _strings;
+    private int _row = -1;
+    private bool? _hasRows;
+    private bool _done;
+    private bool _closed;
+
+    internal AvroDataReader(IArrowArrayStream stream, IReadOnlyList<string>? columns)
+    {
+        _stream = stream;
+        try
+        {
+            var fields = stream.Schema.FieldsList;
+            _columns = new Column[columns?.Count ?? fields.Count];
+            for (int i = 0; i < _columns.Length; i++)
+            {
+                int index = columns is null ? i : stream.Schema.GetFieldIndex(columns[i], StringComparer.Ordinal);
+                if (index < 0)
+                    throw new ArgumentException($"Unknown Avro column '{columns![i]}'.", nameof(columns));
+                var field = fields[index];
+                _columns[i] = new Column(field, index, FieldType(field));
+            }
+        }
+        catch
+        {
+            stream.Dispose();
+            throw;
+        }
+    }
+
+    public override int FieldCount => _columns.Length;
+
+    public override bool HasRows => !_closed && (_hasRows ??= MoveToNextBatch());
+
+    public override bool IsClosed => _closed;
+
+    public override int Depth => 0;
+
+    public override int RecordsAffected => -1;
+
+    public override object this[int ordinal] => GetValue(ordinal);
+
+    public override object this[string name] => GetValue(GetOrdinal(name));
+
+    public override bool Read()
+    {
+        EnsureOpen();
+        if ((_batch is null || _row + 1 >= _batch.Length) && !MoveToNextBatch())
+            return false;
+
+        _row++;
+        return true;
+    }
+
+    public override bool NextResult()
+    {
+        EnsureOpen();
+        _done = true;
+        _hasRows = false;
+        ClearBatch();
+        return false;
+    }
+
+    public override void Close()
+    {
+        if (_closed)
+            return;
+        _closed = true;
+        _strings = null;
+        try
+        {
+            ClearBatch();
+        }
+        finally
+        {
+            _stream.Dispose();
+        }
+    }
+
+    public override string GetName(int ordinal) => GetColumn(ordinal).Field.Name;
+
+    public override Type GetFieldType(int ordinal) => GetColumn(ordinal).Type;
+
+    public override string GetDataTypeName(int ordinal) => GetFieldType(ordinal).Name;
+
+    public override int GetOrdinal(string name)
+    {
+        ArgumentNullException.ThrowIfNull(name);
+        for (int i = 0; i < _columns.Length; i++)
+        {
+            if (_columns[i].Field.Name == name)
+                return i;
+        }
+        throw new IndexOutOfRangeException($"Unknown Avro column '{name}'.");
+    }
+
+    public override DataTable GetSchemaTable()
+    {
+        EnsureOpen();
+        var table = new DataTable("SchemaTable");
+        table.Columns.Add(SchemaTableColumn.ColumnName, typeof(string));
+        table.Columns.Add(SchemaTableColumn.ColumnOrdinal, typeof(int));
+        table.Columns.Add(SchemaTableColumn.DataType, typeof(Type));
+        table.Columns.Add(SchemaTableColumn.AllowDBNull, typeof(bool));
+        table.Columns.Add(SchemaTableColumn.ColumnSize, typeof(int));
+        for (int i = 0; i < FieldCount; i++)
+        {
+            var column = _columns[i];
+            table.Rows.Add(column.Field.Name, i, column.Type, column.Field.IsNullable, -1);
+        }
+        return table;
+    }
+
+    public override object GetValue(int ordinal)
+    {
+        var array = GetArray(ordinal);
+        if (array is StringArray strings)
+            return (object?)GetStringValue(strings, ordinal) ?? DBNull.Value;
+        if (array.IsNull(_row))
+            return DBNull.Value;
+
+        return array switch
+        {
+            BooleanArray values => values.GetValue(_row)!.Value,
+            Int32Array values => values.GetValue(_row)!.Value,
+            Int64Array values => values.GetValue(_row)!.Value,
+            FloatArray values => values.GetValue(_row)!.Value,
+            DoubleArray values => values.GetValue(_row)!.Value,
+            DictionaryArray values => GetEnum(values),
+            Date32Array values => values.GetDateTime(_row)!.Value,
+            Date64Array values => values.GetDateTime(_row)!.Value,
+            TimestampArray values => values.GetTimestamp(_row)!.Value,
+            Decimal128Array values => values.GetValue(_row)!.Value,
+            Time32Array values => TimeSpan.FromMilliseconds(values.GetMilliSeconds(_row)!.Value),
+            Time64Array values => TimeSpan.FromTicks(values.GetMicroSeconds(_row)!.Value * 10),
+            BinaryArray values => values.GetBytes(_row).ToArray(),
+            FixedSizeBinaryArray values => values.GetBytes(_row).ToArray(),
+            _ => throw new NotSupportedException($"Unsupported Avro column '{GetName(ordinal)}'."),
+        };
+    }
+
+    public override int GetValues(object[] values)
+    {
+        ArgumentNullException.ThrowIfNull(values);
+        int count = Math.Min(FieldCount, values.Length);
+        for (int i = 0; i < count; i++)
+            values[i] = GetValue(i);
+        return count;
+    }
+
+    public override bool IsDBNull(int ordinal) => GetArray(ordinal).IsNull(_row);
+
+    public override bool GetBoolean(int ordinal) => Required(GetTypedArray<BooleanArray>(ordinal).GetValue(_row));
+
+    public override int GetInt32(int ordinal) => Required(GetTypedArray<Int32Array>(ordinal).GetValue(_row));
+
+    public override long GetInt64(int ordinal) => Required(GetTypedArray<Int64Array>(ordinal).GetValue(_row));
+
+    public override float GetFloat(int ordinal) => Required(GetTypedArray<FloatArray>(ordinal).GetValue(_row));
+
+    public override double GetDouble(int ordinal) => Required(GetTypedArray<DoubleArray>(ordinal).GetValue(_row));
+
+    public override decimal GetDecimal(int ordinal) => Required(GetTypedArray<Decimal128Array>(ordinal).GetValue(_row));
+
+    public override string GetString(int ordinal)
+        => GetArray(ordinal) switch
+        {
+            StringArray values => GetStringValue(values, ordinal) ?? throw new InvalidCastException("The current Avro value is null."),
+            DictionaryArray values when !values.IsNull(_row) => GetEnum(values),
+            _ => throw new InvalidCastException(),
+        };
+
+    public override DateTime GetDateTime(int ordinal)
+        => GetArray(ordinal) switch
+        {
+            Date32Array values => Required(values.GetDateTime(_row)),
+            Date64Array values => Required(values.GetDateTime(_row)),
+            _ => throw new InvalidCastException(),
+        };
+
+    public override byte GetByte(int ordinal) => (byte)GetValue(ordinal);
+
+    public override short GetInt16(int ordinal) => (short)GetValue(ordinal);
+
+    public override char GetChar(int ordinal) => (char)GetValue(ordinal);
+
+    public override Guid GetGuid(int ordinal) => (Guid)GetValue(ordinal);
+
+    public override long GetBytes(int ordinal, long dataOffset, byte[]? buffer, int bufferOffset, int length)
+    {
+        var array = GetArray(ordinal);
+        if (array.IsNull(_row))
+            throw new InvalidCastException();
+
+        ReadOnlySpan<byte> bytes = array switch
+        {
+            StringArray => throw new InvalidCastException(),
+            BinaryArray values => values.GetBytes(_row),
+            FixedSizeBinaryArray values when values is not Decimal128Array => values.GetBytes(_row),
+            _ => throw new InvalidCastException(),
+        };
+        return Copy(bytes, dataOffset, buffer, bufferOffset, length);
+    }
+
+    public override long GetChars(int ordinal, long dataOffset, char[]? buffer, int bufferOffset, int length)
+        => Copy(GetString(ordinal).AsSpan(), dataOffset, buffer, bufferOffset, length);
+
+    public override IEnumerator GetEnumerator() => new DbEnumerator(this);
+
+    private static T Required<T>(T? value)
+        where T : struct
+        => value ?? throw new InvalidCastException("The current Avro value is null.");
+
+    private static long Copy<T>(ReadOnlySpan<T> source, long dataOffset, T[]? buffer, int bufferOffset, int length)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(dataOffset);
+        if (buffer is null)
+            return source.Length;
+
+        var destination = buffer.AsSpan(bufferOffset, length);
+        if (dataOffset >= source.Length)
+            return 0;
+        int count = Math.Min(source.Length - (int)dataOffset, destination.Length);
+        source.Slice((int)dataOffset, count).CopyTo(destination);
+        return count;
+    }
+
+    private static Type FieldType(Field field)
+        => field.DataType switch
+        {
+            NullType => typeof(object),
+            BooleanType => typeof(bool),
+            Int32Type => typeof(int),
+            Int64Type => typeof(long),
+            FloatType => typeof(float),
+            DoubleType => typeof(double),
+            StringType => typeof(string),
+            DictionaryType { IndexType: Int32Type, ValueType: StringType } => typeof(string),
+            Date32Type or Date64Type => typeof(DateTime),
+            TimestampType => typeof(DateTimeOffset),
+            Decimal128Type => typeof(decimal),
+            Time32Type or Time64Type => typeof(TimeSpan),
+            BinaryType or FixedSizeBinaryType { TypeId: ArrowTypeId.FixedSizedBinary } => typeof(byte[]),
+            _ => throw new NotSupportedException($"Avro column '{field.Name}' has Arrow type '{field.DataType.Name}'. Select flat scalar columns for ToDataReader."),
+        };
+
+    private string? GetStringValue(StringArray values, int ordinal)
+    {
+        var bytes = values.GetBytes(_row, out var isNull);
+        if (isNull)
+            return null;
+        if (bytes.IsEmpty)
+            return string.Empty;
+
+        return (_strings ??= new Utf8StringPool()).GetString(ordinal, bytes);
+    }
+
+    private string GetEnum(DictionaryArray values)
+        => ((StringArray)values.Dictionary).GetString(((Int32Array)values.Indices).GetValue(_row)!.Value);
+
+    private T GetTypedArray<T>(int ordinal)
+        where T : class, IArrowArray
+        => GetArray(ordinal) as T ?? throw new InvalidCastException();
+
+    private IArrowArray GetArray(int ordinal)
+    {
+        EnsureOpen();
+        var column = GetColumn(ordinal);
+        if (_row < 0 || _batch is null)
+            throw new InvalidOperationException("The reader is not positioned on a row.");
+        return _batch.Column(column.Index);
+    }
+
+    private Column GetColumn(int ordinal)
+        => (uint)ordinal < (uint)_columns.Length ? _columns[ordinal] : throw new IndexOutOfRangeException();
+
+    private void EnsureOpen() => ObjectDisposedException.ThrowIf(_closed, this);
+
+    private void ClearBatch()
+    {
+        _row = -1;
+        _batch?.Dispose();
+        _batch = null;
+    }
+
+    private bool MoveToNextBatch()
+    {
+        ClearBatch();
+        if (_done)
+            return false;
+
+        while (_stream.ReadNextRecordBatchAsync().GetAwaiter().GetResult() is { } batch)
+        {
+            if (batch.Length != 0)
+            {
+                _batch = batch;
+                _hasRows = true;
+                return true;
+            }
+            batch.Dispose();
+        }
+        _done = true;
+        _hasRows ??= false;
+        return false;
+    }
+
+    private readonly record struct Column(Field Field, int Index, Type Type);
+}

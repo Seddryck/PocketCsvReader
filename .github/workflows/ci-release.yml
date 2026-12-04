@@ -113,6 +113,10 @@ jobs:
             artifact: arrow-netcdf
             project: PocketCsvReader.Arrow.NetCdf.Testing/PocketCsvReader.Arrow.NetCdf.Testing.csproj
             include: '[PocketCsvReader.Arrow.NetCdf]*'
+          - name: PocketCsvReader.Avro
+            artifact: avro
+            project: PocketCsvReader.Avro.Testing/PocketCsvReader.Avro.Testing.csproj
+            include: '[PocketCsvReader.Avro]*'
           - name: PocketCsvReader.Parquet
             artifact: parquet
             project: PocketCsvReader.Parquet.Testing/PocketCsvReader.Parquet.Testing.csproj
@@ -156,6 +160,11 @@ jobs:
             8.0.x
             9.0.x
             10.0.x
+
+      - name: Install the pinned Avro Rust toolchain
+        if: matrix.test.artifact == 'avro'
+        working-directory: PocketCsvReader.Avro/native
+        run: rustup show
 
       - name: Restore
         run: dotnet restore ${{ matrix.test.project }} --nologo
@@ -304,6 +313,9 @@ jobs:
           - name: PocketCsvReader.Arrow.NetCdf
             artifact: arrow-netcdf
             project: PocketCsvReader.Arrow.NetCdf/PocketCsvReader.Arrow.NetCdf.csproj
+          - name: PocketCsvReader.Avro
+            artifact: avro
+            project: PocketCsvReader.Avro/PocketCsvReader.Avro.csproj
           - name: PocketCsvReader.Parquet
             artifact: parquet
             project: PocketCsvReader.Parquet/PocketCsvReader.Parquet.csproj
@@ -339,6 +351,11 @@ jobs:
             8.0.x
             9.0.x
             10.0.x
+
+      - name: Install the pinned Avro Rust toolchain
+        if: matrix.package.artifact == 'avro'
+        working-directory: PocketCsvReader.Avro/native
+        run: rustup show
 
       - name: Restore
         run: >-

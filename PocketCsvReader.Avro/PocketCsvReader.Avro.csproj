@@ -1,0 +1,33 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Description>Reads Apache Avro Object Container Files as Arrow batches or ADO.NET rows. Requires Windows x64.</Description>
+    <PackageTags>Avro Arrow DataReader</PackageTags>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <AvroNativeDirectory>$(MSBuildProjectDirectory)/native</AvroNativeDirectory>
+    <AvroNativeNotices>$(AvroNativeDirectory)/target/THIRD-PARTY-NOTICES.txt</AvroNativeNotices>
+    <AvroNativeLibrary>$(AvroNativeDirectory)/target/x86_64-pc-windows-msvc/release/pocketcsvreader_avro.dll</AvroNativeLibrary>
+  </PropertyGroup>
+  <ItemGroup>
+    <None Remove="README.md;..\README.md" />
+    <None Include="README.md" Pack="true" PackagePath="\" />
+    <ProjectReference Include="..\PocketCsvReader.Arrow\PocketCsvReader.Arrow.csproj" />
+  </ItemGroup>
+  <ItemGroup Condition="$([MSBuild]::IsOSPlatform('Windows'))">
+    <None Include="$(AvroNativeLibrary)" Link="pocketcsvreader_avro.dll" CopyToOutputDirectory="PreserveNewest"
+          CopyToPublishDirectory="PreserveNewest" Pack="true" PackagePath="runtimes/win-x64/native/" />
+    <None Include="$(AvroNativeNotices)" Pack="true" PackagePath="licenses/" />
+    <AvroNativeSource Include="$(AvroNativeDirectory)/Cargo.toml;$(AvroNativeDirectory)/Cargo.lock;$(AvroNativeDirectory)/rust-toolchain.toml;$(AvroNativeDirectory)/src/**/*.rs" />
+    <AvroNativeSource Include="$(AvroNativeDirectory)/crc32-iso-hdlc/Cargo.toml;$(AvroNativeDirectory)/crc32-iso-hdlc/src/**/*.rs" />
+  </ItemGroup>
+  <Target Name="BuildAvroNative" BeforeTargets="PrepareForBuild"
+          Condition="$([MSBuild]::IsOSPlatform('Windows')) and '$(DesignTimeBuild)' != 'true'"
+          Inputs="@(AvroNativeSource)" Outputs="$(AvroNativeLibrary)">
+    <Exec Command="cargo build --release --locked --target-dir target --target x86_64-pc-windows-msvc" WorkingDirectory="$(AvroNativeDirectory)" />
+  </Target>
+  <Target Name="RequireAvroNativePackage" BeforeTargets="GenerateNuspec">
+    <Error Condition="!Exists('$(AvroNativeLibrary)') or !$([MSBuild]::IsOSPlatform('Windows'))"
+           Text="Pack PocketCsvReader.Avro on Windows with the x86_64-pc-windows-msvc Rust target." />
+    <Exec Command="pwsh -NoProfile -File write-notices.ps1 -OutputPath &quot;$(AvroNativeNotices)&quot;"
+          WorkingDirectory="$(AvroNativeDirectory)" />
+  </Target>
+</Project>
