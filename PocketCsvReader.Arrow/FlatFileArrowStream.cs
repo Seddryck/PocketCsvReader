@@ -8,6 +8,7 @@ internal sealed class FlatFileArrowStream : IArrowArrayStream
 {
     private readonly IDataReader _reader;
     private readonly IAsyncDataReader? _asyncReader;
+    private readonly CsvBatchDataReader? _csvBatchReader;
     private readonly ArrowBatchLayout _layout;
     private readonly int _batchSize;
     private bool _hasPendingRow;
@@ -19,17 +20,20 @@ internal sealed class FlatFileArrowStream : IArrowArrayStream
     {
         _reader = reader;
         _asyncReader = reader as IAsyncDataReader;
+        _csvBatchReader = reader as CsvBatchDataReader;
         _batchSize = batchSize;
         _hasPendingRow = hasRow;
         _finished = !hasRow;
         // CSV binds its output fields when it reads the header, even when there
         // is no current data record from which to get FieldCount.
         _layout = hasRow
-            ? ArrowBatchLayout.Create(reader)
+            ? ArrowBatchLayout.Create(CurrentRecord)
             : ArrowBatchLayout.Create(reader, (reader as CsvDataReader)?.Fields?.Length ?? 0);
     }
 
     public Schema Schema => _layout.Schema;
+
+    private IDataRecord CurrentRecord => (IDataRecord?)_csvBatchReader?.CurrentCsvRow ?? _reader;
 
     public static IArrowArrayStream Open(IDataReader reader, int batchSize)
     {
@@ -89,7 +93,7 @@ internal sealed class FlatFileArrowStream : IArrowArrayStream
                     break;
                 }
 
-                batch.Append(_reader);
+                batch.Append(CurrentRecord);
                 _hasPendingRow = false;
             }
 

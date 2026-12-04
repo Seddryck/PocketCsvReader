@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Description>Stream PocketCsvReader Arrow batches into Apache DataFusion.</Description>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Apache.DataFusion" Version="0.2.1" />
+    <ProjectReference Include="../PocketCsvReader.Arrow/PocketCsvReader.Arrow.csproj" />
+    <ProjectReference Include="../PocketCsvReader.FixedWidth/PocketCsvReader.FixedWidth.csproj" />
+    <ProjectReference Include="../PocketCsvReader.Indexing/PocketCsvReader.Indexing.csproj" />
+  </ItemGroup>
+</Project>

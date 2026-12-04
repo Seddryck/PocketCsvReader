@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFrameworks>net10.0</TargetFrameworks>
+    <IsPackable>false</IsPackable>
+    <DataFusionVersion>0.2.1</DataFusionVersion>
+    <DataFusionRuntimeIdentifier Condition="'$(RuntimeIdentifier)' == ''">$(NETCoreSdkPortableRuntimeIdentifier)</DataFusionRuntimeIdentifier>
+    <DataFusionRuntimeIdentifier Condition="'$(RuntimeIdentifier)' != ''">$(RuntimeIdentifier)</DataFusionRuntimeIdentifier>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Apache.DataFusion.Native.$(DataFusionRuntimeIdentifier)" Version="$(DataFusionVersion)" />
+    <ProjectReference Include="../../PocketCsvReader.DataFusion/PocketCsvReader.DataFusion.csproj" />
+  </ItemGroup>
+</Project>
