@@ -6,43 +6,79 @@ namespace PocketCsvReader.Arrow;
 public static class CsvArrowReaderExtensions
 {
     public static IEnumerable<CsvArrowBatch> ToArrowBatches(this CsvReader source, string[] filenames,
-        int batchSize = 65_536)
-        => Read(() => source.ToDataReader(filenames), batchSize);
+        ArrowOptions? options = null)
+        => Read(() => source.ToDataReader(filenames), options ?? ArrowOptions.Default);
+
+    public static IEnumerable<CsvArrowBatch> ToArrowBatches(this CsvReader source, string[] filenames,
+        int batchSize)
+        => source.ToArrowBatches(filenames, ArrowOptions.WithBatchSize(batchSize));
 
     public static IEnumerable<CsvArrowBatch> ToArrowBatches(this CsvReader source, IEnumerable<Stream> streams,
-        int batchSize = 65_536)
-        => Read(() => source.ToDataReader(streams), batchSize);
+        ArrowOptions? options = null)
+        => Read(() => source.ToDataReader(streams), options ?? ArrowOptions.Default);
+
+    public static IEnumerable<CsvArrowBatch> ToArrowBatches(this CsvReader source, IEnumerable<Stream> streams,
+        int batchSize)
+        => source.ToArrowBatches(streams, ArrowOptions.WithBatchSize(batchSize));
 
     public static IEnumerable<CsvArrowBatch> ToArrowBatches(this CsvReader source, IEnumerable<Func<Stream>> openers,
-        int batchSize = 65_536)
-        => Read(() => source.ToDataReader(openers), batchSize);
+        ArrowOptions? options = null)
+        => Read(() => source.ToDataReader(openers), options ?? ArrowOptions.Default);
+
+    public static IEnumerable<CsvArrowBatch> ToArrowBatches(this CsvReader source, IEnumerable<Func<Stream>> openers,
+        int batchSize)
+        => source.ToArrowBatches(openers, ArrowOptions.WithBatchSize(batchSize));
 
     public static IAsyncEnumerable<CsvArrowBatch> ToArrowBatchesAsync(this CsvReader source, string[] filenames,
-        int batchSize = 65_536, CancellationToken cancellationToken = default)
-        => ReadAsync(() => source.ToDataReader(filenames), batchSize, cancellationToken);
+        ArrowOptions? options = null, CancellationToken cancellationToken = default)
+        => ReadAsync(() => source.ToDataReader(filenames), options ?? ArrowOptions.Default, cancellationToken);
+
+    public static IAsyncEnumerable<CsvArrowBatch> ToArrowBatchesAsync(this CsvReader source, string[] filenames,
+        int batchSize, CancellationToken cancellationToken = default)
+        => source.ToArrowBatchesAsync(filenames, ArrowOptions.WithBatchSize(batchSize), cancellationToken);
 
     public static IAsyncEnumerable<CsvArrowBatch> ToArrowBatchesAsync(this CsvReader source, IEnumerable<Stream> streams,
-        int batchSize = 65_536, CancellationToken cancellationToken = default)
-        => ReadAsync(() => source.ToDataReader(streams), batchSize, cancellationToken);
+        ArrowOptions? options = null, CancellationToken cancellationToken = default)
+        => ReadAsync(() => source.ToDataReader(streams), options ?? ArrowOptions.Default, cancellationToken);
+
+    public static IAsyncEnumerable<CsvArrowBatch> ToArrowBatchesAsync(this CsvReader source, IEnumerable<Stream> streams,
+        int batchSize, CancellationToken cancellationToken = default)
+        => source.ToArrowBatchesAsync(streams, ArrowOptions.WithBatchSize(batchSize), cancellationToken);
 
     public static IAsyncEnumerable<CsvArrowBatch> ToArrowBatchesAsync(this CsvReader source, IEnumerable<Func<Stream>> openers,
-        int batchSize = 65_536, CancellationToken cancellationToken = default)
-        => ReadAsync(() => source.ToDataReader(openers), batchSize, cancellationToken);
+        ArrowOptions? options = null, CancellationToken cancellationToken = default)
+        => ReadAsync(() => source.ToDataReader(openers), options ?? ArrowOptions.Default, cancellationToken);
 
-    public static IAsyncEnumerable<CsvArrowBatch> ToArrowBatchesAsync(this CsvReader source,
-        IEnumerable<Func<CancellationToken, ValueTask<Stream>>> openers,
-        int batchSize = 65_536, CancellationToken cancellationToken = default)
-        => ReadAsync(() => source.ToDataReader(openers), batchSize, cancellationToken);
+    public static IAsyncEnumerable<CsvArrowBatch> ToArrowBatchesAsync(this CsvReader source, IEnumerable<Func<Stream>> openers,
+        int batchSize, CancellationToken cancellationToken = default)
+        => source.ToArrowBatchesAsync(openers, ArrowOptions.WithBatchSize(batchSize), cancellationToken);
 
-    internal static IEnumerable<CsvArrowBatch> Read(Func<CsvBatchDataReader> open, int batchSize)
+    public static IAsyncEnumerable<CsvArrowBatch> ToArrowBatchesAsync(this CsvReader source, IEnumerable<Func<CancellationToken, ValueTask<Stream>>> openers,
+        ArrowOptions? options = null, CancellationToken cancellationToken = default)
+        => ReadAsync(() => source.ToDataReader(openers), options ?? ArrowOptions.Default, cancellationToken);
+
+    public static IAsyncEnumerable<CsvArrowBatch> ToArrowBatchesAsync(this CsvReader source, IEnumerable<Func<CancellationToken, ValueTask<Stream>>> openers,
+        int batchSize, CancellationToken cancellationToken = default)
+        => source.ToArrowBatchesAsync(openers, ArrowOptions.WithBatchSize(batchSize), cancellationToken);
+
+    internal static IEnumerable<CsvArrowBatch> Read(Func<CsvBatchDataReader> open, ArrowOptions options)
     {
+        int batchSize = options.BatchSize;
         ArgumentOutOfRangeException.ThrowIfLessThan(batchSize, 1);
         using var reader = open();
+        if (TryUseWorkerOutput(reader, options) is { } parallel)
+        {
+            using var delivery = new CsvWorkerArrowDelivery(parallel, batchSize);
+            while (delivery.ReadAsync(useAsync: false, default).AsTask().GetAwaiter().GetResult() is { } batch)
+                yield return batch;
+            yield break;
+        }
+
         CsvArrowBatchBuilder? builder = null;
         while (reader.Read())
         {
             builder ??= new(reader.CurrentCsvRow!);
-            builder.Append(reader);
+            builder.Append(reader.CurrentCsvRow!, reader.CurrentSource!.Value);
             if (builder.Count == batchSize)
                 yield return builder.Flush();
         }
@@ -51,17 +87,26 @@ public static class CsvArrowReaderExtensions
             yield return builder.Flush();
     }
 
-    private static async IAsyncEnumerable<CsvArrowBatch> ReadAsync(Func<CsvBatchDataReader> open, int batchSize,
+    private static async IAsyncEnumerable<CsvArrowBatch> ReadAsync(Func<CsvBatchDataReader> open, ArrowOptions options,
         [EnumeratorCancellation] CancellationToken cancellationToken)
     {
+        int batchSize = options.BatchSize;
         ArgumentOutOfRangeException.ThrowIfLessThan(batchSize, 1);
         cancellationToken.ThrowIfCancellationRequested();
         await using var reader = open();
+        if (TryUseWorkerOutput(reader, options) is { } parallel)
+        {
+            using var delivery = new CsvWorkerArrowDelivery(parallel, batchSize);
+            while (await delivery.ReadAsync(useAsync: true, cancellationToken).ConfigureAwait(false) is { } batch)
+                yield return batch;
+            yield break;
+        }
+
         CsvArrowBatchBuilder? builder = null;
         while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
         {
             builder ??= new(reader.CurrentCsvRow!);
-            builder.Append(reader);
+            builder.Append(reader.CurrentCsvRow!, reader.CurrentSource!.Value);
             if (builder.Count == batchSize)
                 yield return builder.Flush();
         }
@@ -70,7 +115,16 @@ public static class CsvArrowReaderExtensions
             yield return builder.Flush();
     }
 
-    private sealed class CsvArrowBatchBuilder(CsvDataReader row)
+    private static CsvParallelBatch? TryUseWorkerOutput(CsvBatchDataReader reader, ArrowOptions options)
+    {
+        if (!options.BuildBatchesOnWorkers || reader.ParallelBatch is not { } parallel)
+            return null;
+
+        int chunkSize = Math.Min(options.BatchSize, ArrowOptions.Default.BatchSize);
+        return parallel.TrySetWorkerOutput(row => new CsvArrowBatchBuilder(row, chunkSize)) ? parallel : null;
+    }
+
+    private sealed class CsvArrowBatchBuilder(CsvDataReader row, int chunkSize = 0) : ICsvWorkerBatchBuilder
     {
         private readonly ArrowBatchLayout _layout = ArrowBatchLayout.Create(row);
         private readonly List<CsvRowSource> _sources = [];
@@ -78,12 +132,15 @@ public static class CsvArrowReaderExtensions
 
         public int Count => _sources.Count;
 
-        public void Append(CsvBatchDataReader reader)
+        public bool Append(CsvDataReader reader, CsvRowSource source)
         {
             _batch ??= _layout.CreateBatch();
-            _batch.Append(reader.CurrentCsvRow!);
-            _sources.Add(reader.CurrentSource!.Value);
+            _batch.Append(reader);
+            _sources.Add(source);
+            return Count == chunkSize;
         }
+
+        IDisposable? ICsvWorkerBatchBuilder.Flush() => Count == 0 ? null : Flush();
 
         public CsvArrowBatch Flush()
         {

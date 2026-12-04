@@ -44,7 +44,8 @@ public class FlatFileArrowStreamTests
         var csv = CreateCsvReader();
         using var batchInput = new MemoryStream(Encoding.UTF8.GetBytes(data));
         using var input = new MemoryStream(Encoding.UTF8.GetBytes(data));
-        using var arrow = asynchronous ? await csv.ToArrowStreamAsync(input, batchSize: 2) : csv.ToArrowStream(input, batchSize: 2);
+        var options = new ArrowOptions { BatchSize = 2 };
+        using var arrow = asynchronous ? await csv.ToArrowStreamAsync(input, options) : csv.ToArrowStream(input, options);
 
         AssertProjectedSchema(arrow.Schema);
         foreach (var expected in csv.ToArrowBatches(batchInput, batchSize: 2))

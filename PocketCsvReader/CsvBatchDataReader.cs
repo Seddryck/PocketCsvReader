@@ -46,6 +46,7 @@ public class CsvBatchDataReader : IAsyncDataReader, IFieldValueReader, ISourceNu
     /// <summary>Gets the parser position of the current row when tracking is enabled.</summary>
     /// <value>The current record start, when available.</value>
     public RecordPosition? CurrentPosition => CurrentSource?.Position;
+    internal CsvParallelBatch? ParallelBatch => _parallel;
     internal bool HasRowNumber => Profile.RowNumber is not null;
 
     public CsvBatchDataReader(IEnumerable<Stream> streams, CsvProfile profile)

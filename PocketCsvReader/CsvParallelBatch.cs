@@ -8,6 +8,13 @@ namespace PocketCsvReader;
 internal readonly record struct CsvBatchInput(
     Func<CancellationToken, ValueTask<Stream>>? Open, string? FileName = null, Stream? Stream = null);
 
+// Append consumes a borrowed cursor. Flush transfers ownership of the completed payload.
+internal interface ICsvWorkerBatchBuilder
+{
+    bool Append(CsvDataReader row, CsvRowSource source);
+    IDisposable? Flush();
+}
+
 internal sealed class CsvParallelBatch : IAsyncDisposable
 {
     private const int FirstBatchRows = 64;
@@ -18,16 +25,17 @@ internal sealed class CsvParallelBatch : IAsyncDisposable
     private readonly CancellationTokenSource _stop = new();
     private readonly CancellationToken _stopToken;
     private readonly SemaphoreSlim _slots;
-    private readonly Channel<Channel<RowBatch>>? _ordered;
-    private readonly Channel<RowBatch>? _ready;
+    private readonly Channel<Channel<IDisposable>>? _ordered;
+    private readonly Channel<IDisposable>? _ready;
     private readonly CsvDataReader _cursor;
     private readonly Utf8FieldBuffer _decoder = new();
     private readonly object _lifecycle = new();
+    private Func<CsvDataReader, ICsvWorkerBatchBuilder>? _buildOnWorker;
     private Task? _workers;
     private Task? _cleanup;
     private Task? _cancellation;
     private ExceptionDispatchInfo? _failure;
-    private Channel<RowBatch>? _nextOrdered;
+    private Channel<IDisposable>? _nextOrdered;
     private RowBatch? _currentBatch;
     private int _nextRow;
     private bool _ended;
@@ -45,13 +53,70 @@ internal sealed class CsvParallelBatch : IAsyncDisposable
         _slots = new SemaphoreSlim(profile.BatchParallelism);
         _cursor = new CsvDataReader(Stream.Null, profile, leaveOpen: true);
         if (profile.PreserveBatchInputOrder)
-            _ordered = CreateQueue<Channel<RowBatch>>(profile.BatchParallelism, singleWriter: true);
+            _ordered = CreateQueue<Channel<IDisposable>>(profile.BatchParallelism, singleWriter: true);
         else
-            _ready = CreateQueue<RowBatch>(Math.Min(profile.BatchParallelism, 32), singleWriter: false);
+            _ready = CreateQueue<IDisposable>(Math.Min(profile.BatchParallelism, 32), singleWriter: false);
     }
 
     public CsvDataReader? Current => CurrentSource is not null ? _cursor : null;
     public CsvRowSource? CurrentSource { get; private set; }
+
+    internal bool TrySetWorkerOutput(Func<CsvDataReader, ICsvWorkerBatchBuilder> build)
+    {
+        // Keep delivery-order operations and user callbacks on the consumer.
+        if (_profile.RowNumber is not null || _profile.Skip != 0 || _profile.Take is not null
+            || _profile.Filters.Count != 0 || _profile.Parsers is not null
+            || _profile.ParserOptimizations.PoolString is not null
+            || _profile.Schema is not { ComputedFields.Length: 0 } schema
+            || schema.Fields.Any(field => field.Parse is not null || field.SpanParse is not null))
+            return false;
+
+        // Projection fixes the output width, including for short records. With
+        // repeated headers, bind both the projection and types by name so that
+        // each worker produces the same schema even if source columns move.
+        if (_profile.Projection is not { } projection
+            || (_profile.Dialect.Header && _profile.Dialect.HeaderRepeat
+                && (!projection.UsesNames || !schema.IsMatchingByName)))
+            return false;
+
+        _buildOnWorker = build;
+        return true;
+    }
+
+    internal async ValueTask<IDisposable?> ReadOutputAsync(bool useAsync, CancellationToken token)
+    {
+        try
+        {
+            token.ThrowIfCancellationRequested();
+            using var registration = token.UnsafeRegister(static state => _ = ((CsvParallelBatch)state!).StopAsync(), this);
+            lock (_lifecycle)
+            {
+                if (_ended)
+                    return null;
+                _workers ??= StartWorkers(useAsync);
+            }
+
+            var batch = await ReadBatchAsync().ConfigureAwait(false);
+            if (batch is not null)
+            {
+                if (!token.IsCancellationRequested && !_stopToken.IsCancellationRequested)
+                    return batch;
+                batch.Dispose();
+            }
+
+            await DisposeAsync().ConfigureAwait(false);
+            token.ThrowIfCancellationRequested();
+            _failure?.Throw();
+            return null;
+        }
+        catch
+        {
+            await DisposeAsync().ConfigureAwait(false);
+            token.ThrowIfCancellationRequested();
+            _failure?.Throw();
+            throw;
+        }
+    }
 
     public async ValueTask<bool> ReadAsync(bool useAsync, CancellationToken token)
     {
@@ -81,7 +146,7 @@ internal sealed class CsvParallelBatch : IAsyncDisposable
 
             while (true)
             {
-                var next = await ReadBatchAsync().ConfigureAwait(false);
+                var next = (RowBatch?)await ReadBatchAsync().ConfigureAwait(false);
                 if (next is null)
                 {
                     await DisposeAsync().ConfigureAwait(false);
@@ -143,7 +208,7 @@ internal sealed class CsvParallelBatch : IAsyncDisposable
         return false;
     }
 
-    private async ValueTask<RowBatch?> ReadBatchAsync()
+    private async ValueTask<IDisposable?> ReadBatchAsync()
     {
         if (_ready is { } ready)
             return await TakeAsync(ready.Reader).ConfigureAwait(false);
@@ -216,7 +281,7 @@ internal sealed class CsvParallelBatch : IAsyncDisposable
                     break;
                 var input = _inputs.Current;
                 var inputIndex = index;
-                var output = _ready ?? CreateQueue<RowBatch>(1, singleWriter: true);
+                var output = _ready ?? CreateQueue<IDisposable>(1, singleWriter: true);
                 // The semaphore reserves a slot until its ordered output is drained.
                 _ordered?.Writer.TryWrite(output);
 
@@ -248,7 +313,7 @@ internal sealed class CsvParallelBatch : IAsyncDisposable
     }
 
     private async Task RunInputAsync(CsvBatchInput input, int index, string[]? inherited,
-        TaskCompletionSource<string[]?>? schema, ChannelWriter<RowBatch> output, bool useAsync)
+        TaskCompletionSource<string[]?>? schema, ChannelWriter<IDisposable> output, bool useAsync)
     {
         var owned = new OwnedInput();
         RowBatch? batch = null;
@@ -273,13 +338,14 @@ internal sealed class CsvParallelBatch : IAsyncDisposable
             var reader = new CsvDataReader(stream, _profile, leaveOpen: true);
             try
             {
-                await reader.PrepareBatchInputAsync(inherited, useAsync, _stopToken).ConfigureAwait(false);
+                await reader.PrepareBatchInputAsync(inherited, useAsync, _stopToken, copyRows: _buildOnWorker is null).ConfigureAwait(false);
                 if (schema is not null && reader.SourceHeaders is { } headers)
                 {
                     schema.TrySetResult(headers);
                     schema = null;
                 }
 
+                ICsvWorkerBatchBuilder? workerBatch = null;
                 int rowLimit = FirstBatchRows;
                 while (!_stopToken.IsCancellationRequested && (useAsync
                     ? await reader.ReadBatchInputAsync(_stopToken).ConfigureAwait(false)
@@ -290,6 +356,27 @@ internal sealed class CsvParallelBatch : IAsyncDisposable
                     {
                         schema.TrySetResult(sourceHeaders);
                         schema = null;
+                    }
+
+                    if (_buildOnWorker is { } build)
+                    {
+                        reader.ActivateWorkerRow();
+                        IDisposable? complete;
+                        try
+                        {
+                            workerBatch ??= build(reader);
+                            complete = workerBatch.Append(reader, reader.GetBatchSource(index, input.FileName))
+                                ? workerBatch.Flush() : null;
+                        }
+                        catch (Exception exception)
+                        {
+                            Fail(exception);
+                            return;
+                        }
+
+                        if (complete is not null)
+                            await PublishAsync(output, complete).ConfigureAwait(false);
+                        continue;
                     }
 
                     batch ??= new RowBatch(sourceHeaders, rowLimit);
@@ -304,6 +391,15 @@ internal sealed class CsvParallelBatch : IAsyncDisposable
                 }
 
                 schema?.TrySetResult(reader.SourceHeaders);
+                if (workerBatch is not null && !_stopToken.IsCancellationRequested)
+                {
+                    IDisposable? complete;
+                    try { complete = workerBatch.Flush(); }
+                    catch (Exception exception) { Fail(exception); return; }
+
+                    if (complete is not null)
+                        await PublishAsync(output, complete).ConfigureAwait(false);
+                }
                 if (batch is { } tail)
                 {
                     batch = null;
@@ -343,17 +439,20 @@ internal sealed class CsvParallelBatch : IAsyncDisposable
         Fail(new IOException($"Failed to read CSV batch source {source}.", exception));
     }
 
-    private async ValueTask PublishAsync(ChannelWriter<RowBatch> output, RowBatch batch)
+    private async ValueTask PublishAsync(ChannelWriter<IDisposable> output, IDisposable batch)
     {
-        // Include complete batches waiting to publish, queued, or being delivered.
-        long bytes = Interlocked.Add(ref _bufferedStorage, batch.StorageBytes);
-        long peak = Interlocked.Read(ref _peakBufferedStorage);
-        while (bytes > peak)
+        // Include complete row batches waiting to publish, queued, or being delivered.
+        if (batch is RowBatch rows)
         {
-            long previous = Interlocked.CompareExchange(ref _peakBufferedStorage, bytes, peak);
-            if (previous == peak)
-                break;
-            peak = previous;
+            long bytes = Interlocked.Add(ref _bufferedStorage, rows.StorageBytes);
+            long peak = Interlocked.Read(ref _peakBufferedStorage);
+            while (bytes > peak)
+            {
+                long previous = Interlocked.CompareExchange(ref _peakBufferedStorage, bytes, peak);
+                if (previous == peak)
+                    break;
+                peak = previous;
+            }
         }
         try
         {
@@ -441,15 +540,16 @@ internal sealed class CsvParallelBatch : IAsyncDisposable
         }
     }
 
-    private void Drain(ChannelReader<RowBatch> reader)
+    private void Drain(ChannelReader<IDisposable> reader)
     {
         while (reader.TryRead(out var batch))
             ReturnBatch(batch);
     }
 
-    private void ReturnBatch(RowBatch batch)
+    private void ReturnBatch(IDisposable batch)
     {
-        Interlocked.Add(ref _bufferedStorage, -batch.StorageBytes);
+        if (batch is RowBatch rows)
+            Interlocked.Add(ref _bufferedStorage, -rows.StorageBytes);
         batch.Dispose();
     }
 
