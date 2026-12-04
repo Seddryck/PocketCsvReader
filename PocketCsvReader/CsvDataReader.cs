@@ -213,6 +213,13 @@ public partial class CsvDataReader : BaseDataReader<CsvProfile>, IUtf8DataRecord
         if (!CanGetDirectUtf8String(i) || !TryGetCsvUtf8(i, out var bytes, out var isEscaped))
             return false;
 
+        // A present empty field needs neither decoding nor a string pool.
+        if (bytes.IsEmpty)
+        {
+            value = string.Empty;
+            return true;
+        }
+
         var options = Profile.ParserOptimizations;
         var text = bytes.Span;
         bool unescape = isEscaped && options.UnescapeChars;
