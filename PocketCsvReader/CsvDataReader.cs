@@ -220,7 +220,7 @@ public partial class CsvDataReader : BaseDataReader<CsvProfile>, IUtf8DataRecord
         {
             // Keep replacement decoding in its original order for malformed UTF-8.
             // A configured character mapper can also change the logical value.
-            if (!StringMapper.UsesDefaultPool || !IsValidUtf8(text))
+            if (!CanUnescapeDirectUtf8String(text))
                 return false;
             text = UnescapeUtf8(text, forString: true);
         }
@@ -231,13 +231,19 @@ public partial class CsvDataReader : BaseDataReader<CsvProfile>, IUtf8DataRecord
             return true;
         }
 
-        if ((!StringMapper.UsesDefaultPool || StringMapper.HasDecodedPool)
-            && (unescape || !Ascii.IsValid(text)))
+        if (!CanDecodeDirectUtf8String(text, unescape))
             return false;
 
         value = Encoding.UTF8.GetString(text);
         return true;
     }
+
+    private bool CanUnescapeDirectUtf8String(ReadOnlySpan<byte> text)
+        => StringMapper.UsesDefaultPool && IsValidUtf8(text);
+
+    private bool CanDecodeDirectUtf8String(ReadOnlySpan<byte> text, bool unescaped)
+        => (StringMapper.UsesDefaultPool && !StringMapper.HasDecodedPool)
+            || (!unescaped && Ascii.IsValid(text));
 
     private bool CanGetDirectUtf8String(int ordinal)
         => GetType() == typeof(CsvDataReader) && _hasNoSpecialSequences

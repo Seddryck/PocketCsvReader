@@ -43,7 +43,7 @@ internal sealed class CsvFilePartitions
     public static bool Supports(CsvProfile profile)
     {
         var dialect = profile.Dialect;
-        return SupportsInput(profile) && SupportsDialect(dialect);
+        return SupportsInput(profile) && SupportsFraming(dialect) && SupportsRows(dialect);
     }
 
     private static bool SupportsInput(CsvProfile profile)
@@ -53,11 +53,13 @@ internal sealed class CsvFilePartitions
             && !profile.TrackPosition && profile.RowNumber is null && profile.Skip == 0 && profile.Take is null
             && profile.Filters.Count == 0 && Utf8RecordSource.Supports(profile);
 
-    private static bool SupportsDialect(DialectDescriptor dialect)
+    private static bool SupportsFraming(DialectDescriptor dialect)
         => dialect.LineTerminator is "\r\n" or "\n"
             && dialect.Delimiter is not ('\r' or '\n') && dialect.QuoteChar is not ('\r' or '\n')
-            && dialect.Delimiter != dialect.QuoteChar && dialect.EscapeChar is null
-            && dialect.CommentChar is null && dialect.CommentRows is not { Length: > 0 }
+            && dialect.Delimiter != dialect.QuoteChar && dialect.EscapeChar is null;
+
+    private static bool SupportsRows(DialectDescriptor dialect)
+        => dialect.CommentChar is null && dialect.CommentRows is not { Length: > 0 }
             && !dialect.SkipInitialSpace
             && (!dialect.Header || dialect.HeaderRows is [> 0, ..]);
 
