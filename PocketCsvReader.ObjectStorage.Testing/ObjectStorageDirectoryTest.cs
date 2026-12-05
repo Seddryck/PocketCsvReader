@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using System.Text;
 using Amazon.S3;
 using Amazon.S3.Model;
@@ -185,6 +186,128 @@ public class ObjectStorageDirectoryTest
         Assert.That(await files.MoveNextAsync(), Is.False);
     }
 
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task PositionalPartitions_DiscoverAtFixedDepthAndOpenOnDemand(bool useAdls)
+    {
+        using var cancellation = new CancellationTokenSource();
+        var token = cancellation.Token;
+        var client = new Mock<IAmazonS3>(MockBehavior.Strict);
+        var filesystem = new Mock<DataLakeFileSystemClient>(MockBehavior.Strict);
+        var fileClient = new Mock<DataLakeFileClient>(MockBehavior.Strict);
+        var response = Mock.Of<Response>();
+        var listRoot = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var openFile = new TaskCompletionSource<Stream>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var openStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        const string root = "archive";
+        const string year = root + "/2026";
+        const string country = year + "/BE";
+        const string file = country + "/orders.csv";
+        const string laterFile = country + "/later.csv";
+        var visits = new List<string>();
+        SetupListing(root, [root + "/2025", year], [root + "/shallow.csv"], listRoot.Task);
+        SetupListing(year, [year + "/FR", country], [year + "/shallow.csv"], Task.CompletedTask);
+        SetupListing(country, [country + "/deeper"], [file, laterFile, country + "/ignored.txt"], Task.CompletedTask);
+
+        var resolver = new ObjectStorageDirectoryResolver();
+        Uri uri;
+        if (useAdls)
+        {
+            filesystem.SetupGet(c => c.Uri).Returns(new Uri("https://lake.dfs.core.windows.net/warehouse"));
+            filesystem.Setup(c => c.GetFileClient(file)).Returns(fileClient.Object);
+            fileClient.Setup(c => c.ReadStreamingAsync(token)).Returns(async () =>
+                Response.FromValue(DataLakeModelFactory.DataLakeFileReadStreamingResult(await OpenAsync(), null!), response));
+            resolver.AddAdls(filesystem.Object);
+            uri = new("abfss://warehouse@lake.dfs.core.windows.net/archive");
+        }
+        else
+        {
+            client.Setup(c => c.GetObjectAsync("analytics", file, token)).Returns(async () =>
+                new GetObjectResponse { ResponseStream = await OpenAsync() });
+            resolver.AddS3("analytics", client.Object);
+            uri = new("s3://analytics/archive");
+        }
+
+        var query = CreateBuilder().WithDirectoryResolver(resolver).FromDirectory(uri, "*.csv")
+            .WithPartitions(p => p.ByDirectoryLevel("year", "country")).Build()
+            .WithPartitionFilter(PartitionCondition.Equal("year", "2026"), PartitionCondition.Equal("country", "BE"));
+        await using var reader = query.ToDataReader();
+        await using var files = query.EnumerateFilesAsync(token).GetAsyncEnumerator();
+        Assert.That(visits, Is.Empty);
+
+        var discovery = files.MoveNextAsync().AsTask();
+        Assert.That(discovery.IsCompleted, Is.False);
+        listRoot.SetResult();
+        Assert.That(await discovery, Is.True);
+        Assert.That(files.Current.Path, Is.EqualTo(file));
+        Assert.That(files.Current.Partition, Is.EquivalentTo(new Dictionary<string, string>
+        {
+            ["year"] = "2026",
+            ["country"] = "BE"
+        }));
+        Assert.That(await files.MoveNextAsync(), Is.True);
+        Assert.That(files.Current.Path, Is.EqualTo(laterFile));
+        Assert.That(await files.MoveNextAsync(), Is.False);
+        Assert.That(visits, Is.EqualTo(new[] { root, year, country }));
+        Assert.That(openStarted.Task.IsCompleted, Is.False);
+
+        var read = reader.ReadAsync(token);
+        await openStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.That(read.IsCompleted, Is.False);
+        var stream = new MemoryStream(Encoding.UTF8.GetBytes("Id\n42\n"));
+        openFile.SetResult(stream);
+        Assert.That(await read, Is.True);
+        Assert.That(reader["Id"], Is.EqualTo("42"));
+        await reader.DisposeAsync();
+        Assert.That(stream.CanRead, Is.False);
+
+        Task<Stream> OpenAsync()
+        {
+            openStarted.SetResult();
+            return openFile.Task;
+        }
+
+        void SetupListing(string path, string[] directories, string[] objects, Task ready)
+        {
+            if (useAdls)
+            {
+                var entries = directories.Select(name => PathEntry(name, true))
+                    .Concat(objects.Select(name => PathEntry(name, false))).ToArray();
+                filesystem.Setup(c => c.GetPathsAsync(path, false, false, token)).Returns(() =>
+                {
+                    visits.Add(path);
+                    return new DeferredPathPage(ready, Page<PathItem>.FromValues(entries, null, response));
+                });
+            }
+            else
+            {
+                client.Setup(c => c.ListObjectsV2Async(
+                    It.Is<ListObjectsV2Request>(r => Matches(r, path + "/", null)), token)).Returns(async () =>
+                {
+                    visits.Add(path);
+                    await ready;
+                    return new ListObjectsV2Response
+                    {
+                        CommonPrefixes = directories.Select(name => name + "/").ToList(),
+                        S3Objects = objects.Select(name => new S3Object { Key = name }).ToList()
+                    };
+                });
+            }
+        }
+    }
+
+    private sealed class DeferredPathPage(Task ready, Page<PathItem> page) : AsyncPageable<PathItem>
+    {
+        public override IAsyncEnumerable<Page<PathItem>> AsPages(string? continuationToken = null, int? pageSizeHint = null)
+            => ReadPage();
+
+        private async IAsyncEnumerable<Page<PathItem>> ReadPage([EnumeratorCancellation] CancellationToken token = default)
+        {
+            await ready.WaitAsync(token);
+            yield return page;
+        }
+    }
+
     [TestCase("s3://analytics/orders?query")]
     [TestCase("s3://analytics/orders#fragment")]
     [TestCase("s3://user@analytics/orders")]
@@ -223,17 +346,28 @@ public class ObjectStorageDirectoryTest
     [TestCase(true, false)]
     [TestCase(false, true)]
     [TestCase(true, true)]
-    public async Task S3_CancelsListingOrOpeningAndClosesReader(bool cancelOpen, bool flatFile)
+    [TestCase(false, false, true)]
+    [TestCase(true, false, true)]
+    public async Task S3_CancelsListingOrOpeningAndClosesReader(bool cancelOpen, bool flatFile, bool positional = false)
     {
         using var cancellation = new CancellationTokenSource();
         var token = cancellation.Token;
         var client = new Mock<IAmazonS3>(MockBehavior.Strict);
         var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var list = client.Setup(c => c.ListObjectsV2Async(It.IsAny<ListObjectsV2Request>(), token));
+        var path = positional ? "orders/2026/" : "orders/";
+        var file = path + "one.csv";
+        if (positional && cancelOpen)
+        {
+            client.Setup(c => c.ListObjectsV2Async(
+                    It.Is<ListObjectsV2Request>(r => Matches(r, "orders/", null)), token))
+                .ReturnsAsync(new ListObjectsV2Response { CommonPrefixes = [path] });
+        }
+        var list = client.Setup(c => c.ListObjectsV2Async(
+            It.Is<ListObjectsV2Request>(r => Matches(r, cancelOpen ? path : "orders/", null)), token));
         if (cancelOpen)
         {
-            list.ReturnsAsync(new ListObjectsV2Response { S3Objects = [new() { Key = "orders/one.csv" }] });
-            client.Setup(c => c.GetObjectAsync("analytics", "orders/one.csv", token)).Returns(WaitAsync<GetObjectResponse>);
+            list.ReturnsAsync(new ListObjectsV2Response { S3Objects = [new() { Key = file }] });
+            client.Setup(c => c.GetObjectAsync("analytics", file, token)).Returns(WaitAsync<GetObjectResponse>);
         }
         else
         {
@@ -241,9 +375,10 @@ public class ObjectStorageDirectoryTest
         }
 
         var builder = CreateBuilder();
+        var source = builder.FromDirectory(client.Object, "analytics", "orders", "*.csv");
         await using var reader = flatFile
             ? builder.Build().FromDirectory(client.Object, "analytics", "orders", "*.csv").HiveStyle().ToDataReader()
-            : builder.FromDirectory(client.Object, "analytics", "orders", "*.csv").HiveStyle().Build().ToDataReader();
+            : (positional ? source.ByDirectoryLevel("year") : source.HiveStyle()).Build().ToDataReader();
         var read = reader.ReadAsync(token);
         await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
         cancellation.Cancel();
