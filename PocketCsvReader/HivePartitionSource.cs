@@ -27,26 +27,33 @@ internal sealed class HivePartitionSource(
     }
 
     public IEnumerable<PartitionedFile<NamedPartitions>> Discover(
-        IReadOnlyList<PartitionCondition> conditions, FileNamePartitionPattern? pattern, Func<string, Stream>? open)
-        => Visit(root, Empty, conditions, pattern, open);
+        IReadOnlyList<PartitionCondition> conditions, FileNamePartitionPattern? pattern, Func<string, Stream>? open,
+        string[]? directoryKeys = null)
+        => Visit(root, Empty, conditions, pattern, open, directoryKeys, 0);
 
     private IEnumerable<PartitionedFile<NamedPartitions>> Visit(
         string directory, NamedPartitions partitions, IReadOnlyList<PartitionCondition> conditions,
-        FileNamePartitionPattern? pattern, Func<string, Stream>? open)
+        FileNamePartitionPattern? pattern, Func<string, Stream>? open, string[]? directoryKeys, int depth)
     {
         if (ShouldPrune(partitions, conditions))
             yield break;
 
-        foreach (var path in enumerateFiles(directory))
+        if (directoryKeys is null || depth == directoryKeys.Length)
         {
-            var metadata = pattern is null ? partitions : partitions.WithValues(pattern.Extract(path), path);
-            yield return new PartitionedFile<NamedPartitions>(path, metadata, open is null ? null : () => open(path));
+            foreach (var path in enumerateFiles(directory))
+            {
+                var metadata = pattern is null ? partitions : partitions.WithValues(pattern.Extract(path), path);
+                yield return new PartitionedFile<NamedPartitions>(path, metadata, open is null ? null : () => open(path));
+            }
         }
+
+        if (depth == directoryKeys?.Length)
+            yield break;
 
         foreach (var child in enumerateDirectories(directory))
         {
-            var metadata = AddDirectory(partitions, Path.GetFileName(child), child);
-            foreach (var file in Visit(child, metadata, conditions, pattern, open))
+            var metadata = AddDirectory(partitions, Path.GetFileName(child), child, directoryKeys?[depth]);
+            foreach (var file in Visit(child, metadata, conditions, pattern, open, directoryKeys, depth + 1))
                 yield return file;
         }
     }
@@ -61,8 +68,11 @@ internal sealed class HivePartitionSource(
         return false;
     }
 
-    internal static NamedPartitions AddDirectory(NamedPartitions inherited, string name, string path)
+    internal static NamedPartitions AddDirectory(NamedPartitions inherited, string name, string path, string? positionalKey)
     {
+        if (positionalKey is not null)
+            return inherited.WithValues([new(positionalKey, name)], path);
+
         var separator = name.IndexOf('=');
         if (separator < 0)
             return inherited;

@@ -12,13 +12,13 @@ internal sealed class AsyncHivePartitionSource(
     internal Func<string, CancellationToken, ValueTask<Stream>> Open => open;
 
     internal Func<CancellationToken, ValueTask<PartitionedFile<NamedPartitions>?>> Discover(
-        IReadOnlyList<PartitionCondition> conditions, FileNamePartitionPattern? pattern)
+        IReadOnlyList<PartitionCondition> conditions, FileNamePartitionPattern? pattern, string[]? directoryKeys = null)
     {
-        var pending = new Stack<(string Path, NamedPartitions Parent)>();
+        var pending = new Stack<(string Path, NamedPartitions Parent, int Depth)>();
         var partitions = HivePartitionSource.Empty;
         List<DirectoryEntry>? entries = null;
         var index = 0;
-        pending.Push((root, partitions));
+        pending.Push((root, partitions, 0));
 
         return NextAsync;
 
@@ -34,15 +34,22 @@ internal sealed class AsyncHivePartitionSource(
                 if (!pending.TryPop(out var directory))
                     return null;
 
-                partitions = directory.Path == root
+                partitions = directory.Depth == 0
                     ? directory.Parent
-                    : HivePartitionSource.AddDirectory(directory.Parent, GetDirectoryName(directory.Path), directory.Path);
+                    : HivePartitionSource.AddDirectory(directory.Parent, GetDirectoryName(directory.Path), directory.Path,
+                        directoryKeys?[directory.Depth - 1]);
                 if (HivePartitionSource.ShouldPrune(partitions, conditions))
                     continue;
 
-                entries = await list(directory.Path, token).ConfigureAwait(false);
-                index = 0;
-                QueueChildren(entries, pending, partitions);
+                var children = await list(directory.Path, token).ConfigureAwait(false);
+                if (directory.Depth != directoryKeys?.Length)
+                    QueueChildren(children, pending, partitions, directory.Depth + 1);
+
+                if (directoryKeys is null || directory.Depth == directoryKeys.Length)
+                {
+                    entries = children;
+                    index = 0;
+                }
             }
         }
     }
@@ -71,12 +78,13 @@ internal sealed class AsyncHivePartitionSource(
     }
 
     private static void QueueChildren(
-        List<DirectoryEntry> entries, Stack<(string Path, NamedPartitions Parent)> pending, NamedPartitions partitions)
+        List<DirectoryEntry> entries, Stack<(string Path, NamedPartitions Parent, int Depth)> pending,
+        NamedPartitions partitions, int depth)
     {
         for (var i = entries.Count - 1; i >= 0; i--)
         {
             if (entries[i].IsDirectory)
-                pending.Push((entries[i].Path, partitions));
+                pending.Push((entries[i].Path, partitions, depth));
         }
     }
 
