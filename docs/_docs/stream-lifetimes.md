@@ -48,3 +48,20 @@ while (rows.Read())
 Patterns match complete, case-sensitive paths relative to the root. Use `/` or `\` between segments. Within a segment, `*` matches zero or more characters and `?` matches one character. A whole `**` segment matches zero or more path segments, so `**/*.csv` includes CSV files directly in the root. Directory links under the root are skipped.
 
 Enumerating `From.Glob` discovers names and yields file factories in ordinal order by root-relative path. No matches produce an empty batch. By default, constructing the batch opens the first file. Each subsequent file opens after the previous file closes. Disposing an early preview closes the active file and leaves later files unopened.
+
+## Batch entries in a ZIP or TAR archive
+
+```csharp
+using var rows = csv.ToDataReader(From.Archive(
+    archive: "sensor-timeseries.tar.gz",
+    pattern: "data/readings/month=*/*.csv"));
+
+while (rows.Read())
+    Console.WriteLine(rows["sensor_id"]);
+```
+
+`From.Archive` recognizes `.zip`, `.tar`, and `.tar.gz` by extension. The glob follows the same rules as `From.Glob` and matches regular files by their archive-root-relative names. Matches follow ZIP directory order or TAR header order. No matches produce an empty batch.
+
+ZIP opens each selected entry on demand. TAR and gzip-compressed TAR traverse entries in a single pass. Pass the archive sequence directly to the CSV batch reader, which consumes that sequence in order even when configured for parallel files. The batch closes the archive when reading completes, fails, or the batch is disposed.
+
+When enumerating the factories yourself, invoke each factory once while it is current. Finish reading and dispose its stream before advancing. Dispose the enumerator when you stop early.
