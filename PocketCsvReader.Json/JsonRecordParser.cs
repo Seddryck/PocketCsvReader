@@ -256,6 +256,7 @@ internal ref struct JsonRecordParser
         for (var ordinal = 0; ordinal < fields.Length; ordinal++)
         {
             var field = fields[ordinal];
+            if (field.Value.IsNull) continue;
             var valueStart = field.Value.WasQuoted
                 ? field.Value.Start - 1
                 : field.Value.Start;

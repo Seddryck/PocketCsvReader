@@ -10,6 +10,20 @@ public sealed class W3cExtendedLogReader : WebLogReader
         : base(EnsureFormat(profile))
     { }
 
+    /// <summary>Reads the declared column layout from the first #Fields directive.</summary>
+    public SchemaResult ReadSchema(string filename)
+    {
+        using var reader = ToDataReader(filename);
+        return reader.ReadDeclaredSchema();
+    }
+
+    /// <summary>Reads the declared column layout and takes ownership of the input stream.</summary>
+    public SchemaResult ReadSchema(Stream stream)
+    {
+        using var reader = ToDataReader(stream);
+        return reader.ReadDeclaredSchema();
+    }
+
     private static WebLogProfile EnsureFormat(WebLogProfile profile)
     {
         ArgumentNullException.ThrowIfNull(profile);

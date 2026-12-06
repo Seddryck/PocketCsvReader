@@ -22,6 +22,7 @@ public class NdjsonProfile : IProfile
     public ParserOptimizationOptions ParserOptimizations { get; }
     public IReadOnlyList<string>? ProjectedProperties { get; }
     public bool OrderedProjection { get; }
+    internal bool AllowMissingProjectedProperties { get; init; }
     public string? RecordPath { get; }
     internal PocketCsvReader.Json.JsonRecordPath? ParsedRecordPath { get; }
     /// <summary>

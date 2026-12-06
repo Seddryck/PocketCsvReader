@@ -9,10 +9,12 @@ using PocketCsvReader.Json.Configuration;
 namespace PocketCsvReader.Ndjson.Configuration;
 public class NdjsonReaderBuilder : ReaderBuilder<NdjsonReaderBuilder>
 {
-    private NdjsonDialectDescriptorBuilder _dialectBuilder = new();
+    private NdjsonDialectDescriptorBuilder? _dialectBuilder;
     private string[]? _projectedProperties;
     private bool _orderedProjection;
+    private bool _allowMissingProjectedProperties;
     private string? _recordPath;
+    private SchemaDescriptor? _inferredSchema;
 
     /// <summary>Selects the nodes exposed as rows using the supported JSONPath subset.</summary>
     public NdjsonReaderBuilder WithRecordPath(string path)
@@ -29,7 +31,7 @@ public class NdjsonReaderBuilder : ReaderBuilder<NdjsonReaderBuilder>
 
     public NdjsonReaderBuilder WithDialect(Func<NdjsonDialectDescriptorBuilder, NdjsonDialectDescriptorBuilder> func)
     {
-        _dialectBuilder = func(_dialectBuilder);
+        _dialectBuilder = func(_dialectBuilder ?? new NdjsonDialectDescriptorBuilder());
         return this;
     }
     public NdjsonReaderBuilder WithDialect(NdjsonDialectDescriptorBuilder dialectBuilder)
@@ -76,18 +78,36 @@ public class NdjsonReaderBuilder : ReaderBuilder<NdjsonReaderBuilder>
         ArgumentNullException.ThrowIfNull(configure);
         _projectedProperties = configure(new JsonProjectionBuilder()).Build();
         _orderedProjection = ordered;
+        _allowMissingProjectedProperties = false;
+        return this;
+    }
+
+    /// <summary>Projects the sampled columns in order. An explicit schema takes precedence over inferred types.</summary>
+    public NdjsonReaderBuilder WithInferredSchema(LabeledInferenceResult result)
+    {
+        ArgumentNullException.ThrowIfNull(result);
+        if (result.Columns.Count == 0) throw new ArgumentException("The sample contains no columns.", nameof(result));
+        _inferredSchema = result.Schema;
+        _projectedProperties = result.Columns.Select(column => column.Name).ToArray();
+        _orderedProjection = false;
+        _allowMissingProjectedProperties = true;
+        _stableFieldLayout = false;
         return this;
     }
 
     public NdjsonReader Build()
         => new(new NdjsonProfile(
-            _dialectBuilder.Build(),
-            BuildSchema(),
+            _dialectBuilder?.Build() ?? new NdjsonDialectDescriptor(LineTerminator: _inferredSchema is null ? "\r\n" : "\n"),
+            BuildSchema() ?? _inferredSchema,
             BuildResource(),
             BuildParsers(),
             BuildParserOptimizations(),
             _projectedProperties,
             _orderedProjection,
             _stableFieldLayout,
-            _recordPath) { Filters = BuildFilters(), Skip = Skip, Take = Take });
+            _recordPath)
+        {
+            Filters = BuildFilters(), Skip = Skip, Take = Take,
+            AllowMissingProjectedProperties = _allowMissingProjectedProperties
+        });
 }

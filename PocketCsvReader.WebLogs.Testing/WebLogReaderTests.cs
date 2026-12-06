@@ -7,6 +7,17 @@ namespace PocketCsvReader.WebLogs.Testing;
 public class WebLogReaderTests
 {
     [Test]
+    public void ReadSchemaUsesTheCommonLayoutAndReadsOnlyW3cDirectives()
+    {
+        Assert.That(new CommonLogReader().ReadSchema().Columns.Count, Is.EqualTo(7));
+        using var input = new MemoryStream(System.Text.Encoding.UTF8.GetBytes(
+            "#Version: 1.0\n#Fields: date time c-ip\ninvalid row\n"));
+        var result = new W3cExtendedLogReader().ReadSchema(input);
+
+        Assert.That(result.Columns.Select(column => column.Name), Is.EqualTo(new[] { "date", "time", "c-ip" }));
+    }
+
+    [Test]
     public async Task ToDbDataReader_ExposesWebLogRecords()
     {
         await using var reader = new CommonLogReader().ToDbDataReader(Text(

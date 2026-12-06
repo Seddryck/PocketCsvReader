@@ -22,6 +22,13 @@ public sealed class WebLogDataReader : BaseDataReader<WebLogProfile>
     protected override IRecordSource<WebLogProfile> CreateRecordSource(StreamReader reader, WebLogProfile profile)
         => new WebLogRecordSource(reader, profile);
 
+    internal SchemaResult ReadDeclaredSchema()
+    {
+        Initialize();
+        ((IFileHeaderSource)Source).ReadSeekHeader();
+        return SchemaResult.FromLayout(Source.Fields!, Profile.Schema);
+    }
+
     public override int FieldCount => Fields?.Length ?? 0;
 
     public override string GetRawString(int i)

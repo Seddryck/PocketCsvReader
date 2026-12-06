@@ -8,6 +8,7 @@ public abstract class KeyValueReaderBuilder<TBuilder> : ReaderBuilder<TBuilder>
     private readonly KeyValueFormat _format;
     private ProjectedColumn[]? _projection;
     private bool _stableFieldLayout;
+    private SchemaDescriptor? _inferredSchema;
 
     protected KeyValueReaderBuilder(KeyValueFormat format)
         : base(KeyValueProfile.DefaultParserOptimizations)
@@ -32,10 +33,21 @@ public abstract class KeyValueReaderBuilder<TBuilder> : ReaderBuilder<TBuilder>
     protected sealed override ParserOptimizationOptions NormalizeParserOptimizations(ParserOptimizationOptions options)
         => options with { ReadAhead = false, RowCountAtStart = false };
 
+    /// <summary>Projects the sampled keys in order. An explicit schema takes precedence over inferred types.</summary>
+    public TBuilder WithInferredSchema(LabeledInferenceResult result)
+    {
+        ArgumentNullException.ThrowIfNull(result);
+        if (result.Columns.Count == 0) throw new ArgumentException("The sample contains no columns.", nameof(result));
+        _inferredSchema = result.Schema;
+        _projection = result.Columns.Select(column => new ProjectedColumn(column.Name, column.Name)).ToArray();
+        _stableFieldLayout = false;
+        return (TBuilder)this;
+    }
+
     protected KeyValueReader BuildReader()
         => new(new KeyValueProfile(
             _format,
-            BuildSchema(),
+            BuildSchema() ?? _inferredSchema,
             BuildResource(),
             BuildParsers(),
             BuildParserOptimizations())

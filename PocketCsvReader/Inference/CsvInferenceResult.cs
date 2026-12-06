@@ -7,7 +7,10 @@ public sealed record CsvInferenceResult(
     SchemaDescriptor Schema,
     int SampledRecordCount,
     IReadOnlyList<CsvInferredColumn> Columns,
-    IReadOnlyList<InferenceDiagnostic> Diagnostics);
+    IReadOnlyList<InferenceDiagnostic> Diagnostics) : ISchemaResult
+{
+    IReadOnlyList<ISchemaColumn> ISchemaResult.Columns => Columns;
+}
 
 public sealed record CsvInferredColumn(
     string Name,
@@ -16,7 +19,7 @@ public sealed record CsvInferredColumn(
     int ValueCount,
     int NullCount,
     int EmptyCount,
-    int MissingCount);
+    int MissingCount) : ISchemaColumn;
 
 public sealed record InferenceDiagnostic(
     string Code,

@@ -17,8 +17,8 @@ internal static class JsonProjection
 
     private static void ValidateNames(string[] properties, string parameterName)
     {
-        if (properties.Any(string.IsNullOrEmpty))
-            throw new ArgumentException("Projected property names cannot be null or empty.", parameterName);
+        if (properties.Any(name => name is null))
+            throw new ArgumentException("Projected property names cannot be null.", parameterName);
         if (properties.Distinct(StringComparer.Ordinal).Count() != properties.Length)
             throw new ArgumentException("Projected properties must be unique.", parameterName);
     }

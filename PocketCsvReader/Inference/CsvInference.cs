@@ -450,7 +450,7 @@ public sealed class CsvInference
         return result;
     }
 
-    private static Type InferRuntimeType(IEnumerable<string> source, IFormatProvider culture)
+    internal static Type InferRuntimeType(IEnumerable<string> source, IFormatProvider culture)
     {
         var values = source.ToArray();
         if (values.Length == 0 || values.Any(HasSignificantLeadingZero)) return typeof(string);
@@ -479,28 +479,31 @@ public sealed class CsvInference
     {
         var schema = new SchemaDescriptor.IndexedSchemaDescriptor();
         foreach (var column in columns)
-        {
-            IFormatDescriptor? format = column.RuntimeType switch
-            {
-                var type when type == typeof(short) || type == typeof(int) || type == typeof(long)
-                    => new NumericFormatDescriptor(NumberStyles.Integer | NumberStyles.AllowThousands, culture),
-                var type when type == typeof(decimal)
-                    => new NumericFormatDescriptor(NumberStyles.Number, culture),
-                var type when type == typeof(double)
-                    => new NumericFormatDescriptor(NumberStyles.Float | NumberStyles.AllowThousands, culture),
-                _ => null
-            };
-            ParseFunction? parse = column.RuntimeType switch
-            {
-                var type when type == typeof(DateOnly) => value => DateOnly.ParseExact(value, DatePatterns, culture),
-                var type when type == typeof(TimeOnly) => value => TimeOnly.ParseExact(value, TimePatterns, culture),
-                var type when type == typeof(DateTime) => value => DateTime.ParseExact(value, DateTimePatterns, culture),
-                var type when type == typeof(DateTimeOffset) => value => DateTimeOffset.ParseExact(value, DateTimeOffsetPatterns, culture),
-                _ => null
-            };
-            schema.Fields.Add(new FieldDescriptor(column.RuntimeType, column.Name, format, parse, IsNullable: column.IsNullable));
-        }
+            schema.Fields.Add(DescribeField(column.Name, column.RuntimeType, column.IsNullable, culture));
         return schema;
+    }
+
+    internal static FieldDescriptor DescribeField(string name, Type runtimeType, bool isNullable, IFormatProvider culture)
+    {
+        IFormatDescriptor? format = runtimeType switch
+        {
+            var type when type == typeof(short) || type == typeof(int) || type == typeof(long)
+                => new NumericFormatDescriptor(NumberStyles.Integer | NumberStyles.AllowThousands, culture),
+            var type when type == typeof(decimal)
+                => new NumericFormatDescriptor(NumberStyles.Number, culture),
+            var type when type == typeof(double)
+                => new NumericFormatDescriptor(NumberStyles.Float | NumberStyles.AllowThousands, culture),
+            _ => null
+        };
+        ParseFunction? parse = runtimeType switch
+        {
+            var type when type == typeof(DateOnly) => value => DateOnly.ParseExact(value, DatePatterns, culture),
+            var type when type == typeof(TimeOnly) => value => TimeOnly.ParseExact(value, TimePatterns, culture),
+            var type when type == typeof(DateTime) => value => DateTime.ParseExact(value, DateTimePatterns, culture),
+            var type when type == typeof(DateTimeOffset) => value => DateTimeOffset.ParseExact(value, DateTimeOffsetPatterns, culture),
+            _ => null
+        };
+        return new FieldDescriptor(runtimeType, name, format, parse, IsNullable: isNullable);
     }
 
     private readonly record struct SampleCell(string? Value, bool WasEmpty);

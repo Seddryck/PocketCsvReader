@@ -240,7 +240,7 @@ public sealed class AvroDataReader : DbDataReader
         return count;
     }
 
-    private static Type FieldType(Field field)
+    internal static Type FieldType(Field field)
         => field.DataType switch
         {
             NullType => typeof(object),

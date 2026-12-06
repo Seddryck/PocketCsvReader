@@ -16,4 +16,5 @@ using System.Runtime.InteropServices;
 [assembly: InternalsVisibleTo("PocketCsvReader.KeyValue.Testing")]
 [assembly: InternalsVisibleTo("PocketCsvReader.Markdown")]
 [assembly: InternalsVisibleTo("PocketCsvReader.WebLogs")]
+[assembly: InternalsVisibleTo("PocketCsvReader.Parquet")]
 [assembly: InternalsVisibleTo("PocketCsvReader.SecurityLogs")]

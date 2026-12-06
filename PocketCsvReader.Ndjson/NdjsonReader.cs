@@ -32,7 +32,8 @@ public class NdjsonReader : FlatFileReader<NdjsonProfile, NdjsonDataReader>
         => GetType() == typeof(NdjsonReader) && Profile.RecordPath is null && !Profile.StableFieldLayout
             ? ["ndjson", Dialect.LineTerminator, Dialect.CommentChar?.ToString(), new string(Dialect.Whitespaces),
                 Profile.OrderedProjection.ToString(), Profile.ProjectedProperties is null ? null : "projection",
-                .. Profile.ProjectedProperties ?? []]
+                .. Profile.ProjectedProperties ?? [],
+                .. (Profile.AllowMissingProjectedProperties ? new[] { "allow-missing-properties" } : [])]
             : null;
 
     protected override NdjsonDataReader CreateDataReader(Stream stream)
@@ -61,6 +62,10 @@ public class NdjsonReader : FlatFileReader<NdjsonProfile, NdjsonDataReader>
             profile.ProjectedProperties,
             profile.OrderedProjection,
             profile.StableFieldLayout,
-            profile.RecordPath) { Filters = profile.Filters, Skip = profile.Skip, Take = profile.Take };
+            profile.RecordPath)
+        {
+            Filters = profile.Filters, Skip = profile.Skip, Take = profile.Take,
+            AllowMissingProjectedProperties = profile.AllowMissingProjectedProperties
+        };
     }
 }

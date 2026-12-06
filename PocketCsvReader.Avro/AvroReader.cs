@@ -19,6 +19,38 @@ public sealed class AvroReader : IArrowStreamSource
     public AvroDataReader ToDataReader(Stream stream, IReadOnlyList<string>? columns = null, bool leaveOpen = false)
         => new(ToArrowStream(stream, DataReaderBatchSize, leaveOpen), columns);
 
+    /// <summary>Describes the supported scalar columns using the Avro writer schema.</summary>
+    public SchemaResult ReadSchema(string filename)
+    {
+        using var stream = ToArrowStream(filename);
+        return DescribeSchema(stream.Schema);
+    }
+
+    /// <summary>Describes the supported scalar columns using the Avro writer schema.</summary>
+    public SchemaResult ReadSchema(Stream input, bool leaveOpen = false)
+    {
+        using var stream = ToArrowStream(input, leaveOpen: leaveOpen);
+        return DescribeSchema(stream.Schema);
+    }
+
+    private static SchemaResult DescribeSchema(Schema schema)
+    {
+        var fields = new List<Configuration.FieldDescriptor>();
+        var diagnostics = new List<InferenceDiagnostic>();
+        foreach (var field in schema.FieldsList)
+        {
+            try
+            {
+                fields.Add(new(AvroDataReader.FieldType(field), field.Name, IsNullable: field.IsNullable));
+            }
+            catch (NotSupportedException exception)
+            {
+                diagnostics.Add(new("schema.unsupported-column", exception.Message, InferenceDiagnosticSeverity.Warning));
+            }
+        }
+        return new(fields, diagnostics);
+    }
+
     /// <summary>Opens an Arrow stream over an Avro file with up to <paramref name="batchSize"/> rows per batch.</summary>
     /// <remarks>The caller owns the Arrow stream and its batches.</remarks>
     public IArrowArrayStream ToArrowStream(string filename, int batchSize = DefaultBatchSize)

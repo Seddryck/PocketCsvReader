@@ -9,6 +9,26 @@ namespace PocketCsvReader.Parquet.Testing;
 public class ParquetReaderTests
 {
     [Test]
+    public void ReadSchemaUsesTheFooterAndReportsNestedFields()
+    {
+        using var stream = new MemoryStream();
+        using (var writer = new ParquetFileWriter(stream,
+            [new Column<long?>("Id"), new Column<int[]>("Values")], leaveOpen: true))
+            writer.Close();
+
+        stream.Position = 0;
+        var parquet = new ParquetReader();
+        var result = parquet.ReadSchema(stream, leaveOpen: true);
+
+        Assert.That(result.Columns.Single(), Is.EqualTo(new SchemaColumn("Id", typeof(long), true)));
+        Assert.That(result.Diagnostics.Single().Code, Is.EqualTo("schema.unsupported-column"));
+        stream.Position = 0;
+        using var rows = parquet.ToDataReader(stream, result.Columns.Select(column => column.Name).ToArray());
+        Assert.That(rows.GetFieldType(0), Is.EqualTo(typeof(long)));
+        Assert.That(rows.Read(), Is.False);
+    }
+
+    [Test]
     public void ReadsProjectedColumnsAcrossCompressedRowGroups()
     {
         using var stream = CreateFile();

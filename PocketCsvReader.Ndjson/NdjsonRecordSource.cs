@@ -41,7 +41,8 @@ internal sealed class NdjsonRecordSource : IBorrowedCharacterRecordSource<Ndjson
             return;
 
         _projectedFields = new FieldSpan[properties.Count];
-        _projectedValueFramer = new ProjectedJsonValueFramer(properties, _projectedFields, profile.OrderedProjection);
+        _projectedValueFramer = new ProjectedJsonValueFramer(properties, _projectedFields, profile.OrderedProjection,
+            allowMissingProperties: profile.AllowMissingProjectedProperties);
         if (CanFuseProjection(profile))
         {
             _fusedFramer = new(_projectedValueFramer, _framer, profile.Dialect.LineTerminator == "\r\n");
