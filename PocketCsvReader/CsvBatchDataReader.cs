@@ -83,10 +83,24 @@ public class CsvBatchDataReader : IAsyncDataReader, IFieldValueReader, ISourceNu
             return;
         }
 
-        Streams = streams.GetEnumerator();
+        _usesOwnedFactories = true;
+        _supportsSyncRead = true;
         _window = RecordWindow.Create(profile);
-        if (_window?.IsComplete != true)
-            MoveNext();
+        if (_window?.IsComplete == true)
+            return;
+
+        var factories = streams.Select<Func<Stream>, Func<CancellationToken, ValueTask<ReaderInput>>>(
+            open => _ => ValueTask.FromResult(new ReaderInput(open()))).GetEnumerator();
+        _ownedFactories = factories;
+        try
+        {
+            MoveNextFromDeferredFactories(factories);
+        }
+        catch
+        {
+            CloseAfterReadFailure();
+            throw;
+        }
     }
 
     private CsvBatchDataReader(
@@ -266,16 +280,21 @@ public class CsvBatchDataReader : IAsyncDataReader, IFieldValueReader, ISourceNu
         }
         catch
         {
-            _isClosed = true;
-            try
-            {
-                DisposeOwnedBatch();
-            }
-            catch
-            {
-                // Preserve the acquisition or read error if cleanup also fails.
-            }
+            CloseAfterReadFailure();
             throw;
+        }
+    }
+
+    private void CloseAfterReadFailure()
+    {
+        _isClosed = true;
+        try
+        {
+            DisposeOwnedBatch();
+        }
+        catch
+        {
+            // Preserve the acquisition or read error if cleanup also fails.
         }
     }
 

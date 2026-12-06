@@ -33,3 +33,18 @@ Readers with forward-only framing support non-seekable streams. Encoding policy 
 Internal record spans, memory views, and reused field metadata expire on the next read or disposal. Parse/copy values synchronously when a custom mapper receives them. Returned strings and ordinary materialized row outputs remain valid afterwards. A custom mapper that returns borrowed storage must establish its own ownership; the library cannot make that output independent automatically.
 
 Keep any [Arrow RecordBatch](../apache-arrow/) alive until its consumer finishes, then dispose it separately. Reader disposal does not replace consumer disposal of a retained batch.
+
+## Batch local files by glob
+
+```csharp
+using var rows = csv.ToDataReader(From.Glob(
+    root: "data/readings",
+    pattern: "month=*/*.csv"));
+
+while (rows.Read())
+    Console.WriteLine(rows["sensor_id"]);
+```
+
+Patterns match complete, case-sensitive paths relative to the root. Use `/` or `\` between segments. Within a segment, `*` matches zero or more characters and `?` matches one character. A whole `**` segment matches zero or more path segments, so `**/*.csv` includes CSV files directly in the root. Directory links under the root are skipped.
+
+Enumerating `From.Glob` discovers names and yields file factories in ordinal order by root-relative path. No matches produce an empty batch. By default, constructing the batch opens the first file. Each subsequent file opens after the previous file closes. Disposing an early preview closes the active file and leaves later files unopened.
