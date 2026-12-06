@@ -19,6 +19,21 @@ public class AvroReaderTests
         ]}
         """;
 
+    [Test]
+    public void ReadSchemaUsesTheWriterSchemaOnForwardOnlyInput()
+    {
+        using var input = new ChunkedInput(CreateFile(0), 7);
+        var result = new AvroReader().ReadSchema(input, leaveOpen: true);
+
+        Assert.That(result.Columns, Is.EqualTo(new[]
+        {
+            new SchemaColumn("id", typeof(long), false),
+            new SchemaColumn("text", typeof(string), true),
+            new SchemaColumn("payload", typeof(byte[]), false),
+        }));
+        Assert.That(input.Disposed, Is.False);
+    }
+
     [TestCase("null")]
     [TestCase("deflate")]
     [TestCase("snappy")]

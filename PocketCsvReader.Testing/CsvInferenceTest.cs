@@ -9,6 +9,21 @@ namespace PocketCsvReader.Testing;
 public class CsvInferenceTest
 {
     [Test]
+    public void InferenceResultKeepsItsPositionalApiAndSharesTheColumnList()
+    {
+        using var stream = Utf8("1\n2");
+        var result = new CsvInference(new() { Header = CsvHeaderMode.Absent }).Infer(stream);
+        var (dialect, schema, count, columns, diagnostics) = result;
+        var rebuilt = new CsvInferenceResult(dialect, schema, count, columns, diagnostics);
+        ISchemaResult shared = rebuilt;
+
+        Assert.That(rebuilt, Is.EqualTo(result));
+        Assert.That((rebuilt with { SampledRecordCount = 0 }).SampledRecordCount, Is.Zero);
+        Assert.That(shared.Columns, Is.SameAs(columns));
+        Assert.That(shared.Schema, Is.SameAs(schema));
+    }
+
+    [Test]
     public void Infer_ShouldDetectHeaderTypesNullabilityAndLeadingZeroIdentifiers()
     {
         var guid1 = Guid.NewGuid();

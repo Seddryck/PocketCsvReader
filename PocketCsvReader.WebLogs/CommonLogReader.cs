@@ -12,6 +12,10 @@ public sealed class CommonLogReader : WebLogReader
         : base(EnsureFormat(profile))
     { }
 
+    /// <summary>Describes the Common Log Format columns without opening an input file.</summary>
+    public SchemaResult ReadSchema()
+        => SchemaResult.FromLayout(WebLogRecordSource.CommonFields, Profile.Schema);
+
     /// <summary>Streams typed CLF entries from a file, closing the file when enumeration ends.</summary>
     public IEnumerable<CommonLog> ToCommonLog(string filename)
         => To<CommonLog>(filename, MapCommonLog);

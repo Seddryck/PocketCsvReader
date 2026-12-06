@@ -26,6 +26,10 @@ public sealed class FixedWidthReader : FlatFileReader<FixedWidthProfile, FixedWi
     protected override FixedWidthDataReader CreateDataReader(Stream stream)
         => new(stream, Profile);
 
+    /// <summary>Describes the configured columns without opening an input file.</summary>
+    public SchemaResult ReadSchema()
+        => SchemaResult.FromLayout(Profile.Descriptor.Fields.Select(field => field.Name), Profile.Schema, includeComputed: true);
+
     public IEnumerable<T> To<T>(string filename, Func<FixedWidthDataReader, T>? mapper = null)
         => ReadObjects(OpenRead(filename), mapper);
 

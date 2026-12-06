@@ -207,7 +207,7 @@ public sealed class ParquetDataReader : DbDataReader
     private static ColumnInfo[] SelectColumns(SchemaDescriptor schema, LogicalTypeFactory typeFactory, IReadOnlyList<string>? columns)
     {
         var fileNames = new string[schema.NumColumns];
-        var fileOrdinals = ReadFlatSchema(schema, fileNames);
+        var fileOrdinals = ReadFlatSchema(schema, fileNames, allowNested: columns is not null);
         var selected = columns?.ToArray() ?? fileNames;
         if (selected.Length == 0)
             throw new ArgumentException("Select at least one column.", nameof(columns));
@@ -223,15 +223,50 @@ public sealed class ParquetDataReader : DbDataReader
                 throw new ArgumentException($"Column '{name}' was selected more than once.", nameof(columns));
 
             var descriptor = schema.Column(sourceOrdinal);
-            var (_, logicalType) = typeFactory.GetSystemTypes(descriptor, null);
-            result[index] = new ColumnInfo(sourceOrdinal, name, Nullable.GetUnderlyingType(logicalType) ?? logicalType,
-                descriptor.MaxDefinitionLevel != 0);
+            result[index] = DescribeColumn(descriptor, typeFactory, sourceOrdinal);
         }
 
         return result;
     }
 
-    private static Dictionary<string, int> ReadFlatSchema(SchemaDescriptor schema, string[] fileNames)
+    internal static SchemaResult DescribeSchema(ParquetFileReader file)
+    {
+        var schema = file.FileMetaData.Schema;
+        var fields = new List<Configuration.FieldDescriptor>();
+        var diagnostics = new List<InferenceDiagnostic>();
+        for (var index = 0; index < schema.NumColumns; index++)
+        {
+            var descriptor = schema.Column(index);
+            using var path = descriptor.Path;
+            if (descriptor.MaxRepetitionLevel != 0 || path.ToDotVector().Length != 1)
+            {
+                diagnostics.Add(new("schema.unsupported-column",
+                    $"Parquet field '{string.Join(".", path.ToDotVector())}' requires the Arrow reader.",
+                    InferenceDiagnosticSeverity.Warning));
+                continue;
+            }
+
+            try
+            {
+                var column = DescribeColumn(descriptor, file.LogicalTypeFactory, index);
+                fields.Add(new(column.FieldType, column.Name, IsNullable: column.AllowNull));
+            }
+            catch (NotSupportedException exception)
+            {
+                diagnostics.Add(new("schema.unsupported-column", exception.Message, InferenceDiagnosticSeverity.Warning));
+            }
+        }
+        return new(fields, diagnostics);
+    }
+
+    private static ColumnInfo DescribeColumn(ColumnDescriptor descriptor, LogicalTypeFactory typeFactory, int ordinal)
+    {
+        var (_, logicalType) = typeFactory.GetSystemTypes(descriptor, null);
+        return new(ordinal, descriptor.Name, Nullable.GetUnderlyingType(logicalType) ?? logicalType,
+            descriptor.MaxDefinitionLevel != 0);
+    }
+
+    private static Dictionary<string, int> ReadFlatSchema(SchemaDescriptor schema, string[] fileNames, bool allowNested)
     {
         var fileOrdinals = new Dictionary<string, int>(fileNames.Length, StringComparer.Ordinal);
         for (var index = 0; index < fileNames.Length; index++)
@@ -239,7 +274,10 @@ public sealed class ParquetDataReader : DbDataReader
             var descriptor = schema.Column(index);
             using var path = descriptor.Path;
             if (descriptor.MaxRepetitionLevel != 0 || path.ToDotVector().Length != 1)
+            {
+                if (allowNested) continue;
                 throw new NotSupportedException("The Parquet reader supports flat schemas only.");
+            }
 
             var name = descriptor.Name;
             if (!fileOrdinals.TryAdd(name, index))

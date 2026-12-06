@@ -8,6 +8,20 @@ namespace PocketCsvReader.FixedWidth.Testing;
 public class FixedWidthReaderTest
 {
     [Test]
+    public void ReadSchemaDescribesConfiguredFieldsAndTypes()
+    {
+        ISchemaResult result = new FixedWidthReaderBuilder()
+            .WithField("Id", 0, 3)
+            .WithField("Name", 3, 10)
+            .WithSchema(schema => schema.Named().WithField<int>("Id")
+                .WithComputedField<int>("NameLength", ["Name"], fields => fields[0].Length))
+            .Build().ReadSchema();
+
+        Assert.That(result.Columns.Select(column => column.Name), Is.EqualTo(new[] { "Id", "Name", "NameLength" }));
+        Assert.That(result.Columns.Select(column => column.RuntimeType), Is.EqualTo(new[] { typeof(int), typeof(string), typeof(int) }));
+    }
+
+    [Test]
     public void ToDynamic_ExposesNamedTypedRecords()
     {
         using var stream = Text("001Ada\n002Bob\n");

@@ -23,6 +23,21 @@ public sealed partial class ParquetReader
         return new ParquetDataReader(new ParquetFileReader(stream, leaveOpen), columns);
     }
 
+    /// <summary>Describes the supported flat columns from the file footer.</summary>
+    public SchemaResult ReadSchema(string filename)
+    {
+        using var file = new ParquetFileReader(filename);
+        return ParquetDataReader.DescribeSchema(file);
+    }
+
+    /// <summary>Describes the supported flat columns of a readable, seekable stream.</summary>
+    public SchemaResult ReadSchema(Stream stream, bool leaveOpen = false)
+    {
+        ValidateStream(stream);
+        using var file = new ParquetFileReader(stream, leaveOpen);
+        return ParquetDataReader.DescribeSchema(file);
+    }
+
     private static void ValidateStream(Stream stream)
     {
         ArgumentNullException.ThrowIfNull(stream);

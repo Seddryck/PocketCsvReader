@@ -19,6 +19,7 @@ internal sealed class ProjectedJsonValueFramer : IJsonValueFramer
     private readonly bool _orderedProjection;
     private readonly bool _allowComments;
     private readonly bool _allowTrailingCommas;
+    private readonly bool _allowMissingProperties;
     private ContainerFrame[] _stack = new ContainerFrame[16];
     private int _depth;
     private int _position;
@@ -56,13 +57,15 @@ internal sealed class ProjectedJsonValueFramer : IJsonValueFramer
         FieldSpan[] fields,
         bool orderedProjection = false,
         bool allowComments = false,
-        bool allowTrailingCommas = false)
+        bool allowTrailingCommas = false,
+        bool allowMissingProperties = false)
     {
         _projectedProperties = projectedProperties;
         _fields = fields;
         _orderedProjection = orderedProjection;
         _allowComments = allowComments;
         _allowTrailingCommas = allowTrailingCommas;
+        _allowMissingProperties = allowMissingProperties;
         if (orderedProjection)
             return;
 
@@ -797,8 +800,11 @@ internal sealed class ProjectedJsonValueFramer : IJsonValueFramer
         {
             for (var ordinal = 0; ordinal < _fields.Length; ordinal++)
             {
-                if (!_fields[ordinal].Value.IsStarted)
+                if (_fields[ordinal].Value.IsStarted) continue;
+                if (!_allowMissingProperties)
                     throw Error($"Projected property '{_projectedProperties[ordinal]}' was not found");
+                _fields[ordinal] = new(CompletedSpan(0, 0, isNull: true), default,
+                    DecodedLabel: _projectedProperties[ordinal]);
             }
             _complete = true;
             return true;
