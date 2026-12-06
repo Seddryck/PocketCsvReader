@@ -1,20 +1,26 @@
 using System.Data;
+using System.Globalization;
 using PocketCsvReader.Configuration;
 
 namespace PocketCsvReader;
 
-internal static class LabeledInference
+internal sealed class LabeledInference(
+    LabeledInferenceOptions options, Func<Stream, IDataReader> open,
+    Func<IDataReader, int, Type>? classify = null, Func<IEnumerable<string>, Type>? inferTextType = null)
 {
-    internal static LabeledInferenceResult Infer(Stream stream, LabeledInferenceOptions options,
-        Func<Stream, LabeledInferenceResult> sample)
+    internal LabeledInferenceResult InferFile(string filename)
     {
-        ArgumentNullException.ThrowIfNull(stream);
-        if (!stream.CanRead) throw new ArgumentException("The input stream must be readable.", nameof(stream));
+        using var stream = File.OpenRead(filename);
+        return Infer(stream);
+    }
+
+    internal LabeledInferenceResult Infer(Stream stream)
+    {
+        ValidateStream(stream);
         var position = options.RestoreStreamPosition && stream.CanSeek ? stream.Position : (long?)null;
         try
         {
-            using var input = new SampleReplayStream(stream, leaveOpen: true, capture: false, options.MaximumBytes);
-            return sample(input);
+            return Sample(stream);
         }
         finally
         {
@@ -22,16 +28,13 @@ internal static class LabeledInference
         }
     }
 
-    internal static (LabeledInferenceResult Result, Stream Input) InferAndReplay(Stream stream, LabeledInferenceOptions options, bool leaveOpen,
-        Func<Stream, LabeledInferenceResult> sample)
+    internal (LabeledInferenceResult Result, Stream Input) InferAndReplay(Stream stream, bool leaveOpen)
     {
-        ArgumentNullException.ThrowIfNull(stream);
-        if (!stream.CanRead) throw new ArgumentException("The input stream must be readable.", nameof(stream));
+        ValidateStream(stream);
         var replay = new SampleReplayStream(stream, leaveOpen);
         try
         {
-            using var input = new SampleReplayStream(replay, leaveOpen: true, capture: false, options.MaximumBytes);
-            var result = sample(input);
+            var result = Sample(replay);
             replay.BeginReplay();
             return (result, replay);
         }
@@ -42,52 +45,71 @@ internal static class LabeledInference
         }
     }
 
-    internal static LabeledInferenceResult Sample(
-        IDataReader reader, int maximumRecords, Func<IDataReader, int, Type>? classify = null,
-        Func<IEnumerable<string>, Type>? inferTextType = null)
+    private static void ValidateStream(Stream stream)
     {
+        ArgumentNullException.ThrowIfNull(stream);
+        if (!stream.CanRead) throw new ArgumentException("The input stream must be readable.", nameof(stream));
+    }
+
+    private LabeledInferenceResult Sample(Stream stream)
+    {
+        using var input = new SampleReplayStream(stream, leaveOpen: true, capture: false, options.MaximumBytes);
+        using var reader = open(input);
         var samples = new Dictionary<string, ColumnSample>(StringComparer.Ordinal);
         var diagnostics = new List<InferenceDiagnostic>();
         var row = 0;
-        while (row < maximumRecords && reader.Read())
+        while (row < options.MaximumRecords && reader.Read())
+            ObserveRow(reader, ++row, samples, diagnostics);
+
+        return DescribeSample(samples, row, diagnostics);
+    }
+
+    private void ObserveRow(IDataReader reader, int row, Dictionary<string, ColumnSample> samples,
+        List<InferenceDiagnostic> diagnostics)
+    {
+        for (var ordinal = 0; ordinal < reader.FieldCount; ordinal++)
         {
-            row++;
-            for (var ordinal = 0; ordinal < reader.FieldCount; ordinal++)
+            var name = reader.GetName(ordinal);
+            if (!samples.TryGetValue(name, out var sample))
             {
-                var name = reader.GetName(ordinal);
-                if (!samples.TryGetValue(name, out var sample))
-                    samples.Add(name, sample = new());
-                if (sample.LastRow == row)
-                {
-                    if (!sample.DuplicateReported)
-                    {
-                        diagnostics.Add(new("column.duplicate-key", $"Column '{name}' occurs more than once in a record. Inference uses the first occurrence.",
-                            InferenceDiagnosticSeverity.Warning));
-                        sample.DuplicateReported = true;
-                    }
-                    continue;
-                }
-
-                sample.LastRow = row;
-                if (reader.IsDBNull(ordinal))
-                {
-                    sample.NullCount++;
-                    continue;
-                }
-
-                var value = reader.GetString(ordinal);
-                if (value.Length == 0)
-                    sample.EmptyCount++;
-                else
-                    sample.ValueCount++;
-
-                if (classify is not null)
-                    sample.RuntimeType = Promote(sample.RuntimeType, classify(reader, ordinal));
-                else if (inferTextType is not null)
-                    sample.Values.Add(value);
+                sample = new();
+                samples.Add(name, sample);
             }
+
+            if (sample.LastRow == row)
+            {
+                sample.ReportDuplicate(name, diagnostics);
+                continue;
+            }
+
+            sample.LastRow = row;
+            ObserveValue(reader, ordinal, sample);
+        }
+    }
+
+    private void ObserveValue(IDataReader reader, int ordinal, ColumnSample sample)
+    {
+        if (reader.IsDBNull(ordinal))
+        {
+            sample.NullCount++;
+            return;
         }
 
+        var value = reader.GetString(ordinal);
+        if (value.Length == 0)
+            sample.EmptyCount++;
+        else
+            sample.ValueCount++;
+
+        if (classify is not null)
+            sample.RuntimeType = Promote(sample.RuntimeType, classify(reader, ordinal));
+        else if (inferTextType is not null)
+            sample.Values.Add(value);
+    }
+
+    private LabeledInferenceResult DescribeSample(Dictionary<string, ColumnSample> samples, int row,
+        List<InferenceDiagnostic> diagnostics)
+    {
         // Indexed descriptors also support valid JSON property names that a named descriptor rejects.
         SchemaDescriptor schema = samples.Keys.Any(string.IsNullOrWhiteSpace)
             ? new SchemaDescriptor.IndexedSchemaDescriptor()
@@ -104,7 +126,7 @@ internal static class LabeledInference
             }
             var nullable = sample.NullCount != 0 || missing != 0;
             columns.Add(new(name, type, nullable, sample.ValueCount, sample.NullCount, sample.EmptyCount, missing));
-            schema.Fields.Add(CsvInference.DescribeField(name, type, nullable, System.Globalization.CultureInfo.InvariantCulture));
+            schema.Fields.Add(CsvInference.DescribeField(name, type, nullable, CultureInfo.InvariantCulture));
         }
 
         if (columns.Count == 0)
@@ -122,20 +144,29 @@ internal static class LabeledInference
     }
 
     private static int NumericRank(Type type)
-        => type == typeof(int) ? 0
-            : type == typeof(long) ? 1
-            : type == typeof(decimal) ? 2
-            : type == typeof(double) ? 3
-            : -1;
+    {
+        if (type == typeof(int)) return 0;
+        if (type == typeof(long)) return 1;
+        if (type == typeof(decimal)) return 2;
+        return type == typeof(double) ? 3 : -1;
+    }
 
     private sealed class ColumnSample
     {
+        private bool _duplicateReported;
         public int LastRow;
         public int ValueCount;
         public int NullCount;
         public int EmptyCount;
-        public bool DuplicateReported;
         public Type? RuntimeType;
         public List<string> Values { get; } = [];
+
+        public void ReportDuplicate(string name, List<InferenceDiagnostic> diagnostics)
+        {
+            if (_duplicateReported) return;
+            diagnostics.Add(new("column.duplicate-key", $"Column '{name}' occurs more than once in a record. Inference uses the first occurrence.",
+                InferenceDiagnosticSeverity.Warning));
+            _duplicateReported = true;
+        }
     }
 }
