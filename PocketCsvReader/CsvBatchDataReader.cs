@@ -74,7 +74,7 @@ public class CsvBatchDataReader : IAsyncDataReader, IFieldValueReader, ISourceNu
     {
         Profile = profile.ForBatchInput();
         _filenames = filenames;
-        if (profile.BatchParallelism > 1)
+        if (profile.BatchParallelism > 1 && streams is not From.ArchiveFactories)
         {
             _supportsSyncRead = true;
             var inputs = streams.Select((open, index) =>
