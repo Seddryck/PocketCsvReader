@@ -3,12 +3,13 @@ using ParquetSharp;
 namespace PocketCsvReader.Parquet;
 
 /// <summary>
-/// Opens Parquet files as Arrow record batches or flat ADO.NET data readers.
+/// Opens Parquet files as Arrow record batches or ADO.NET data readers.
 /// </summary>
 public sealed partial class ParquetReader
 {
     /// <summary>
     /// Opens a file. When supplied, column names are matched exactly and determine the output order.
+    /// Use dot-separated paths such as <c>Address.Zip</c> for scalar fields inside structs.
     /// </summary>
     public ParquetDataReader ToDataReader(string filename, IReadOnlyList<string>? columns = null)
         => new(new ParquetFileReader(filename), columns);
@@ -16,6 +17,7 @@ public sealed partial class ParquetReader
     /// <summary>
     /// Opens a readable, seekable stream containing a complete Parquet file.
     /// When supplied, column names are matched exactly and determine the output order.
+    /// Use dot-separated paths such as <c>Address.Zip</c> for scalar fields inside structs.
     /// </summary>
     public ParquetDataReader ToDataReader(Stream stream, IReadOnlyList<string>? columns = null, bool leaveOpen = false)
     {
@@ -23,14 +25,14 @@ public sealed partial class ParquetReader
         return new ParquetDataReader(new ParquetFileReader(stream, leaveOpen), columns);
     }
 
-    /// <summary>Describes the supported flat columns from the file footer.</summary>
+    /// <summary>Describes the supported scalar columns from the file footer.</summary>
     public SchemaResult ReadSchema(string filename)
     {
         using var file = new ParquetFileReader(filename);
         return ParquetDataReader.DescribeSchema(file);
     }
 
-    /// <summary>Describes the supported flat columns of a readable, seekable stream.</summary>
+    /// <summary>Describes the supported scalar columns of a readable, seekable stream.</summary>
     public SchemaResult ReadSchema(Stream stream, bool leaveOpen = false)
     {
         ValidateStream(stream);

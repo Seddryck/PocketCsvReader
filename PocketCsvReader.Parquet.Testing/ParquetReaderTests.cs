@@ -2,6 +2,7 @@ using System.Data;
 using Apache.Arrow;
 using NUnit.Framework;
 using ParquetSharp;
+using ParquetSharp.Schema;
 using PocketCsvReader.Arrow;
 
 namespace PocketCsvReader.Parquet.Testing;
@@ -9,7 +10,7 @@ namespace PocketCsvReader.Parquet.Testing;
 public class ParquetReaderTests
 {
     [Test]
-    public void ReadSchemaUsesTheFooterAndReportsNestedFields()
+    public void ReadSchemaUsesTheFooterAndReportsRepeatedFields()
     {
         using var stream = new MemoryStream();
         using (var writer = new ParquetFileWriter(stream,
@@ -114,7 +115,7 @@ public class ParquetReaderTests
     }
 
     [Test]
-    public void RejectsNestedSchema()
+    public void RejectsRepeatedSchemaWithoutProjection()
     {
         using var stream = new MemoryStream();
         using (var writer = new ParquetFileWriter(stream, [new Column<int[]>("Values")], leaveOpen: true))
@@ -122,6 +123,59 @@ public class ParquetReaderTests
 
         stream.Position = 0;
         Assert.That(() => new ParquetReader().ToDataReader(stream), Throws.TypeOf<NotSupportedException>());
+    }
+
+    [Test]
+    public void ReadsScalarStructLeavesAndPreservesNullsAndTypes()
+    {
+        using var stream = CreateStructFile();
+        var parquet = new ParquetReader();
+        var schema = parquet.ReadSchema(stream, leaveOpen: true);
+        Assert.That(schema.Diagnostics, Is.Empty);
+        Assert.That(schema.Columns, Is.EqualTo(new[]
+        {
+            new SchemaColumn("Id", typeof(int), false),
+            new SchemaColumn("Address.Zip", typeof(int), true),
+            new SchemaColumn("Shipping.Region.Zip", typeof(long), true),
+        }));
+
+        stream.Position = 0;
+        using var reader = parquet.ToDataReader(stream);
+        using var table = new DataTable();
+        table.Load(reader);
+
+        Assert.That(table.Columns.Cast<DataColumn>().Select(column => column.ColumnName),
+            Is.EqualTo(new[] { "Id", "Address.Zip", "Shipping.Region.Zip" }));
+        Assert.That(table.Columns["Address.Zip"]!.DataType, Is.EqualTo(typeof(int)));
+        Assert.That(table.Columns["Shipping.Region.Zip"]!.DataType, Is.EqualTo(typeof(long)));
+        Assert.That(table.Columns["Shipping.Region.Zip"]!.AllowDBNull, Is.True);
+        Assert.That(table.Rows.Cast<DataRow>().Select(row => row.ItemArray), Is.EqualTo(new object[][]
+        {
+            [1, 12345, 67890L],
+            [2, DBNull.Value, DBNull.Value],
+            [3, DBNull.Value, DBNull.Value],
+            [4, 54321, 98765L],
+        }));
+    }
+
+    [Test]
+    public void ProjectsSameNamedLeavesByExactFullPath()
+    {
+        using var stream = CreateStructFile();
+        var parquet = new ParquetReader();
+        foreach (var name in new[] { "Zip", "address.Zip" })
+        {
+            Assert.That(() => parquet.ToDataReader(stream, [name], leaveOpen: true), Throws.ArgumentException);
+            stream.Position = 0;
+        }
+
+        using var reader = parquet.ToDataReader(stream, ["Shipping.Region.Zip", "Address.Zip"]);
+        Assert.That(reader.FieldCount, Is.EqualTo(2));
+        Assert.That(reader.GetName(0), Is.EqualTo("Shipping.Region.Zip"));
+        Assert.That(reader.GetOrdinal("Address.Zip"), Is.EqualTo(1));
+        Assert.That(reader.Read(), Is.True);
+        Assert.That(reader.GetInt64(0), Is.EqualTo(67890L));
+        Assert.That(reader.GetInt32(1), Is.EqualTo(12345));
     }
 
     [Test]
@@ -358,6 +412,36 @@ public class ParquetReaderTests
                 _input.Dispose();
             base.Dispose(disposing);
         }
+    }
+
+    private static MemoryStream CreateStructFile()
+    {
+        var stream = new MemoryStream();
+        using var id = new PrimitiveNode("Id", Repetition.Required, LogicalType.None(), PhysicalType.Int32);
+        using var addressZip = new PrimitiveNode("Zip", Repetition.Optional, LogicalType.None(), PhysicalType.Int32);
+        using var address = new GroupNode("Address", Repetition.Optional, [addressZip]);
+        using var shippingZip = new PrimitiveNode("Zip", Repetition.Required, LogicalType.None(), PhysicalType.Int64);
+        using var region = new GroupNode("Region", Repetition.Optional, [shippingZip]);
+        using var shipping = new GroupNode("Shipping", Repetition.Optional, [region]);
+        using var schema = new GroupNode("schema", Repetition.Required, [id, address, shipping]);
+        using var propertiesBuilder = new WriterPropertiesBuilder();
+        using var properties = propertiesBuilder.Build();
+        using (var writer = new ParquetFileWriter(stream, schema, properties, leaveOpen: true))
+        {
+            using (var group = writer.AppendRowGroup())
+            {
+                using (var column = group.NextColumn().LogicalWriter<int>())
+                    column.WriteBatch([1, 2, 3, 4]);
+                using (var column = group.NextColumn().LogicalWriter<Nested<int?>?>())
+                    column.WriteBatch([new(12345), new(null), null, new(54321)]);
+                using (var column = group.NextColumn().LogicalWriter<Nested<Nested<long>?>?>())
+                    column.WriteBatch([new(new Nested<long>(67890)), new(null), null, new(new Nested<long>(98765))]);
+            }
+            writer.Close();
+        }
+
+        stream.Position = 0;
+        return stream;
     }
 
     private static MemoryStream CreateFile()
