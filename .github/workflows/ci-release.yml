@@ -133,6 +133,10 @@ jobs:
             artifact: extractors
             project: PocketCsvReader.Extractors.Testing/PocketCsvReader.Extractors.Testing.csproj
             include: '[PocketCsvReader.Extractors]*'
+          - name: PocketCsvReader.Media
+            artifact: media
+            project: PocketCsvReader.Media.Testing/PocketCsvReader.Media.Testing.csproj
+            include: '[PocketCsvReader.Media]*'
           - name: PocketCsvReader.KeyValue
             artifact: key-value
             project: PocketCsvReader.KeyValue.Testing/PocketCsvReader.KeyValue.Testing.csproj
@@ -332,6 +336,9 @@ jobs:
           - name: PocketCsvReader.Extractors
             artifact: extractors
             project: PocketCsvReader.Extractors/PocketCsvReader.Extractors.csproj
+          - name: PocketCsvReader.Media
+            artifact: media
+            project: PocketCsvReader.Media/PocketCsvReader.Media.csproj
           - name: PocketCsvReader.KeyValue
             artifact: key-value
             project: PocketCsvReader.KeyValue/PocketCsvReader.KeyValue.csproj

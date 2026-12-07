@@ -15,6 +15,7 @@ PocketCsvReader reads CSV and other structured text through forward-only data re
 | `PocketCsvReader.ObjectStorage` | [Async Hive-style partition discovery and reads](https://seddryck.github.io/PocketCsvReader/docs/file-partitions/#discover-partitions-in-object-storage) for CSV and other supported flat-file formats on Amazon S3 and Azure Data Lake Storage Gen2 |
 | `PocketCsvReader.FixedWidth` | [Fixed-width text](https://seddryck.github.io/PocketCsvReader/docs/fixed-width/) with fields at fixed character positions |
 | `PocketCsvReader.Extractors` | [Composable binary payload extraction](https://seddryck.github.io/PocketCsvReader/docs/stream-extractors/) |
+| `PocketCsvReader.Media` | [Streaming EXIF metadata](https://seddryck.github.io/PocketCsvReader/docs/exif-metadata/) |
 | `PocketCsvReader.Markdown` | [GitHub Flavored Markdown pipe tables](https://seddryck.github.io/PocketCsvReader/docs/markdown-tables/) |
 | `PocketCsvReader.KeyValue` | [LTSV and logfmt](https://seddryck.github.io/PocketCsvReader/docs/key-value-formats/) with column projection, aliases, and stable field layout |
 | `PocketCsvReader.WebLogs` | [Common, Combined, and W3C web logs](https://seddryck.github.io/PocketCsvReader/docs/web-log-formats/) |

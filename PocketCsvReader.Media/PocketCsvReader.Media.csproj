@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <PackageId>PocketCsvReader.Media</PackageId>
+    <PackageTags>JPEG EXIF TIFF Metadata DataReader</PackageTags>
+    <Description>Streams typed EXIF metadata from images through PocketCsvReader.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\PocketCsvReader\PocketCsvReader.csproj" />
+    <PackageReference Include="MetadataExtractor" Version="2.9.3" />
+  </ItemGroup>
+</Project>
