@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <PackageId>PocketCsvReader.Extractors</PackageId>
+    <PackageTags>Stream Extraction ZIP TAR Binary Payload</PackageTags>
+    <Description>Composable binary payload extractors for PocketCsvReader and standalone streams.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\PocketCsvReader\PocketCsvReader.csproj" />
+  </ItemGroup>
+</Project>

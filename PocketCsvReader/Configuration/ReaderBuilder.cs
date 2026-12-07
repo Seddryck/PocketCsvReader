@@ -6,6 +6,34 @@ public abstract class ReaderBuilder<TBuilder>
     private readonly ProfileBuilderComponents _components = new();
     private readonly List<ReaderFilter> _filters = [];
 
+    private readonly List<IExtractor> _extractors = [];
+    private IExtractor? _containerDecompressor;
+
+    /// <summary>Appends a payload extraction stage to each binary source.</summary>
+    public TBuilder WithExtractor(IExtractor extractor)
+    {
+        ArgumentNullException.ThrowIfNull(extractor);
+        _extractors.Add(extractor);
+        return (TBuilder)this;
+    }
+
+    /// <summary>Decompresses the original source before running the extraction stages.</summary>
+    public TBuilder WithContainerCompression(string compression)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(compression);
+        var decompressor = Compression.DecompressorFactory.ForExtraction(compression);
+        _containerDecompressor = new ContainerDecompressor(decompressor);
+        return (TBuilder)this;
+    }
+
+    protected IReadOnlyList<IExtractor> BuildExtractors()
+        => Array.AsReadOnly(_containerDecompressor is { } outer ? [outer, .. _extractors] : _extractors.ToArray());
+
+    private sealed class ContainerDecompressor(Compression.IDecompressor decompressor) : IExtractor
+    {
+        public Stream Extract(Stream source) => decompressor.Decompress(source);
+    }
+
     protected int Skip { get; private set; }
     protected int? Take { get; private set; }
 

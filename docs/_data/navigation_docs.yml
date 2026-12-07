@@ -10,6 +10,7 @@
   - ndjson
   - fixed-width
   - markdown-tables
+  - stream-extractors
   - key-value-formats
   - web-log-formats
   - security-log-formats

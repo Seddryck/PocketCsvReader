@@ -186,7 +186,7 @@ def site_check(site, baseurl):
 def examples_check(root, examples):
     work = root / 'artifacts/docs-examples'
     work.mkdir(parents=True, exist_ok=True)
-    projects = ['PocketCsvReader', 'PocketCsvReader.Json', 'PocketCsvReader.Ndjson',
+    projects = ['PocketCsvReader', 'PocketCsvReader.Extractors', 'PocketCsvReader.Json', 'PocketCsvReader.Ndjson',
                 'PocketCsvReader.FixedWidth', 'PocketCsvReader.Markdown', 'PocketCsvReader.KeyValue',
                 'PocketCsvReader.WebLogs', 'PocketCsvReader.SecurityLogs',
                 'PocketCsvReader.Arrow', 'PocketCsvReader.Arrow.ColumnarJson',

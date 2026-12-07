@@ -13,5 +13,5 @@ public sealed class CommonLogReaderBuilder : ReaderBuilder<CommonLogReaderBuilde
             BuildSchema(),
             BuildResource(),
             BuildParsers(),
-            BuildParserOptimizations()) { Filters = BuildFilters(), Skip = Skip, Take = Take });
+            BuildParserOptimizations()) { Extractors = BuildExtractors(), Filters = BuildFilters(), Skip = Skip, Take = Take });
 }

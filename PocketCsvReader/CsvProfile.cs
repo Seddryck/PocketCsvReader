@@ -23,6 +23,7 @@ public class CsvProfile : IProfile
         return profile;
     }
 
+    public IReadOnlyList<IExtractor> Extractors { get; init; } = Array.Empty<IExtractor>();
     public int Skip { get; init; }
     public int? Take { get; init; }
     public DialectDescriptor Dialect { get; private set; }

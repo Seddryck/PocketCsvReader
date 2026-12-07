@@ -182,6 +182,7 @@ public class CsvReaderBuilder : ReaderBuilder<CsvReaderBuilder>
         {
             ParserOptimizations = BuildParserOptimizations(),
             StreamInitialization = _streamInitialization,
+            Extractors = BuildExtractors(),
             Filters = BuildFilters(),
             Skip = Skip,
             Take = Take,

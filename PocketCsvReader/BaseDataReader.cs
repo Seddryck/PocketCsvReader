@@ -28,6 +28,7 @@ public abstract partial class BaseDataReader<TProfile> : BaseDataRecord<TProfile
     private ICurrentRecordSource? _currentRecordSource;
     protected BaseRecordParser<TProfile>? RecordParser => RecordSource as BaseRecordParser<TProfile>;
     private Stream? RawStream { get; }
+    private Stack<Stream>? _extractionStreams;
     private Stream? ProcessedStream { get; set; }
     private StreamReader? StreamReader { get; set; }
     private bool LeaveOpen { get; }
@@ -54,6 +55,8 @@ public abstract partial class BaseDataReader<TProfile> : BaseDataRecord<TProfile
         Func<IRecordSource<TProfile>> createSource, TextReader? ownedTextReader)
         : this(profile, stringMapper)
     {
+        if (profile.Extractors.Count != 0)
+            throw new NotSupportedException("Extraction requires a binary stream.");
         _createSuppliedSource = createSource;
         _ownedTextReader = ownedTextReader;
     }
@@ -74,23 +77,33 @@ public abstract partial class BaseDataReader<TProfile> : BaseDataRecord<TProfile
             InitializeUtf8File();
             return;
         }
-        PrepareStream();
-        var source = CreateStreamRecordSource(ProcessedStream!, Profile);
-        if (source is null)
+        try
         {
-            FileEncoding ??= ShouldProbeEncoding
-                ? new EncodingDetector().GetStreamEncoding(ProcessedStream!, Profile.Resource?.Encoding)
-                : new EncodingInfo(Encoding.UTF8, -1);
-            source = CreateCharacterSource();
+            PrepareStream();
+            var source = CreateStreamRecordSource(ProcessedStream!, Profile);
+            if (source is null)
+            {
+                FileEncoding ??= ShouldProbeEncoding
+                    ? new EncodingDetector().GetStreamEncoding(ProcessedStream!, Profile.Resource?.Encoding)
+                    : new EncodingInfo(Encoding.UTF8, -1);
+                source = CreateCharacterSource();
+            }
+            CompleteInitialization(source);
         }
-        CompleteInitialization(source);
+        catch (Exception failure) when (Profile.Extractors.Count != 0)
+        {
+            CloseAfterExtractionFailureAsync(failure, useAsync: false).GetAwaiter().GetResult();
+            throw;
+        }
     }
 
-    private bool ShouldProbeEncoding => Profile.StreamInitialization.ProbeEncoding && ProcessedStream!.CanSeek;
+    private bool ShouldProbeEncoding => _extractionStreams is null && Profile.StreamInitialization.ProbeEncoding && ProcessedStream!.CanSeek;
 
     internal void UseUtf8FileInput(bool trackByteOffsets, bool restarted, long? seekAfterHeader = null)
     {
         if (_initialized) throw new InvalidOperationException("The reader has already started.");
+        if (Profile.Extractors.Count != 0)
+            throw new NotSupportedException("Original file offsets cannot be used with stream extraction.");
         (_utf8FileInput, _trackFileBytes, _restartedFile) = (true, trackByteOffsets, restarted);
         _headerSeek = seekAfterHeader is long checkpoint ? (RawStream!.Position, checkpoint) : null;
         if (trackByteOffsets)
@@ -175,6 +188,12 @@ public abstract partial class BaseDataReader<TProfile> : BaseDataRecord<TProfile
         if (FileEncoding is null && !string.IsNullOrEmpty(Profile.Resource?.Encoding))
             FileEncoding = new(Encoding.GetEncoding(Profile.Resource.Encoding), -1);
 
+        if (Profile.Extractors.Count != 0)
+        {
+            PrepareExtractedStream();
+            return;
+        }
+
         if (!string.IsNullOrEmpty(Profile.Resource?.Compression))
         {
             var factory = (FileEncoding?.BomBytesCount ?? 0) < 0
@@ -188,6 +207,32 @@ public abstract partial class BaseDataReader<TProfile> : BaseDataRecord<TProfile
         }
     }
 
+    private void PrepareExtractedStream()
+    {
+        var stream = RawStream!;
+        _extractionStreams = new();
+        foreach (var extractor in Profile.Extractors)
+        {
+            AddExtractionStream(extractor.Extract(stream));
+            stream = _extractionStreams.Peek();
+        }
+        if (!string.IsNullOrEmpty(Profile.Resource?.Compression))
+        {
+            var decompressor = DecompressorFactory.ForExtraction(Profile.Resource.Compression);
+            AddExtractionStream(decompressor.Decompress(stream));
+        }
+        ProcessedStream = _extractionStreams.Peek();
+    }
+
+    private void AddExtractionStream(Stream stream)
+    {
+        if (stream is null || ReferenceEquals(stream, RawStream) || _extractionStreams!.Contains(stream))
+            throw new InvalidDataException("An extractor must return a distinct payload stream.");
+        _extractionStreams.Push(stream);
+        if (!stream.CanRead)
+            throw new InvalidDataException("The extracted payload stream is not readable.");
+    }
+
     private IRecordSource<TProfile> CreateCharacterSource()
     {
         // Let StreamReader consume its matching preamble once. Skipping it here
@@ -199,8 +244,11 @@ public abstract partial class BaseDataReader<TProfile> : BaseDataRecord<TProfile
                 ? 0 : FileEncoding.BomBytesCount;
         }
 
-        StreamReader = new StreamReader(ProcessedStream!, FileEncoding.Encoding,
-            FileEncoding.BomBytesCount < 0, bufferSize: 1024, leaveOpen: true);
+        var stream = ProcessedStream!;
+        if (_extractionStreams is not null)
+            stream = new CsvStreamSource.PrefixStream(ReadOnlyMemory<byte>.Empty, stream, leaveOpen: true, fillReads: true);
+        StreamReader = new StreamReader(stream, FileEncoding.Encoding,
+            FileEncoding.BomBytesCount < 0, bufferSize: 1024, leaveOpen: _extractionStreams is null);
         return CreateRecordSource(StreamReader, Profile);
     }
 
@@ -262,6 +310,11 @@ public abstract partial class BaseDataReader<TProfile> : BaseDataRecord<TProfile
             } while (!AcceptCurrentRow() || Window?.Accept() == false);
             CompleteComputedLayout();
             return true;
+        }
+        catch (Exception failure) when (ShouldCloseFailedExtraction(failure))
+        {
+            CloseAfterExtractionFailureAsync(failure, useAsync: false).GetAwaiter().GetResult();
+            throw;
         }
         finally
         {
@@ -448,6 +501,11 @@ public abstract partial class BaseDataReader<TProfile> : BaseDataRecord<TProfile
             CompleteComputedLayout();
             return true;
         }
+        catch (Exception failure) when (ShouldCloseFailedExtraction(failure))
+        {
+            await CloseAfterExtractionFailureAsync(failure, useAsync: true).ConfigureAwait(false);
+            throw;
+        }
         finally
         {
             ExitRead();
@@ -478,16 +536,24 @@ public abstract partial class BaseDataReader<TProfile> : BaseDataRecord<TProfile
             await InitializeUtf8FileAsync(cancellationToken).ConfigureAwait(false);
             return;
         }
-        PrepareStream();
-        var source = await CreateStreamRecordSourceAsync(ProcessedStream!, Profile, cancellationToken).ConfigureAwait(false);
-        if (source is null)
+        try
         {
-            FileEncoding ??= ShouldProbeEncoding
-                ? await new EncodingDetector().GetStreamEncodingAsync(ProcessedStream!, Profile.Resource?.Encoding, cancellationToken).ConfigureAwait(false)
-                : new EncodingInfo(Encoding.UTF8, -1);
-            source = CreateCharacterSource();
+            PrepareStream();
+            var source = await CreateStreamRecordSourceAsync(ProcessedStream!, Profile, cancellationToken).ConfigureAwait(false);
+            if (source is null)
+            {
+                FileEncoding ??= ShouldProbeEncoding
+                    ? await new EncodingDetector().GetStreamEncodingAsync(ProcessedStream!, Profile.Resource?.Encoding, cancellationToken).ConfigureAwait(false)
+                    : new EncodingInfo(Encoding.UTF8, -1);
+                source = CreateCharacterSource();
+            }
+            CompleteInitialization(source);
         }
-        CompleteInitialization(source);
+        catch (Exception failure) when (Profile.Extractors.Count != 0)
+        {
+            await CloseAfterExtractionFailureAsync(failure, useAsync: true).ConfigureAwait(false);
+            throw;
+        }
     }
 
     public int Depth => 1;
@@ -506,12 +572,8 @@ public abstract partial class BaseDataReader<TProfile> : BaseDataRecord<TProfile
         if (!_isClosed)
         {
             _isClosed = true;
-            DisposeRecordSource();
-            StreamReader?.Dispose();
-            if (ProcessedStream is not null && ProcessedStream != RawStream)
-                ProcessedStream.Dispose();
-            if (!LeaveOpen)
-                RawStream?.Dispose();
+            if (!_disposed)
+                DisposeStreamsAsync(useAsync: false).GetAwaiter().GetResult();
         }
     }
 
@@ -528,12 +590,8 @@ public abstract partial class BaseDataReader<TProfile> : BaseDataRecord<TProfile
             return;
         _disposed = true;
 
-        DisposeRecordSource();
-        StreamReader?.Dispose();
-        if (ProcessedStream is not null && ProcessedStream != RawStream)
-            await ProcessedStream.DisposeAsync().ConfigureAwait(false);
-        if (!LeaveOpen && RawStream is not null)
-            await RawStream.DisposeAsync().ConfigureAwait(false);
+        if (!_isClosed)
+            await DisposeStreamsAsync(useAsync: true).ConfigureAwait(false);
         GC.SuppressFinalize(this);
     }
 
@@ -542,16 +600,71 @@ public abstract partial class BaseDataReader<TProfile> : BaseDataRecord<TProfile
         if (_disposed) return;
         _disposed = true;
 
-        if (disposing)
+        if (disposing && !_isClosed)
+            DisposeStreamsAsync(useAsync: false).GetAwaiter().GetResult();
+    }
+
+    private bool ShouldCloseFailedExtraction(Exception failure)
+        => _extractionStreams is not null && !_isClosed && !_disposed && failure is not OperationCanceledException;
+
+    private async ValueTask CloseAfterExtractionFailureAsync(Exception failure, bool useAsync)
+    {
+        _isClosed = true;
+        try { await DisposeStreamsAsync(useAsync).ConfigureAwait(false); }
+        catch (Exception cleanup) { throw new AggregateException(failure, cleanup); }
+    }
+
+    private async ValueTask DisposeStreamsAsync(bool useAsync)
+    {
+        try
         {
-            // free managed resources
             DisposeRecordSource();
-            StreamReader?.Dispose();
-            if (ProcessedStream is not null && ProcessedStream != RawStream)
-                ProcessedStream.Dispose();
-            if (!LeaveOpen)
-                RawStream?.Dispose();
         }
+        finally
+        {
+            try
+            {
+                StreamReader?.Dispose();
+            }
+            finally
+            {
+                try
+                {
+                    await DisposeProcessedStreamsAsync(useAsync).ConfigureAwait(false);
+                }
+                finally
+                {
+                    if (!LeaveOpen && RawStream is not null)
+                        await DisposeStream(RawStream, useAsync).ConfigureAwait(false);
+                }
+            }
+        }
+    }
+
+    private async ValueTask DisposeProcessedStreamsAsync(bool useAsync)
+    {
+        if (_extractionStreams is not { } streams)
+        {
+            if (ProcessedStream is not null && ProcessedStream != RawStream)
+                await DisposeStream(ProcessedStream, useAsync).ConfigureAwait(false);
+            return;
+        }
+
+        Exception? failure = null;
+        while (streams.TryPop(out var stream))
+        {
+            try { await DisposeStream(stream, useAsync).ConfigureAwait(false); }
+            catch (Exception exception) { failure ??= exception; }
+        }
+        if (failure is not null)
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(failure);
+    }
+
+    private static ValueTask DisposeStream(Stream stream, bool useAsync)
+    {
+        if (useAsync) return stream.DisposeAsync();
+        stream.Dispose();
+        return ValueTask.CompletedTask;
     }
 
     private void DisposeRecordSource()

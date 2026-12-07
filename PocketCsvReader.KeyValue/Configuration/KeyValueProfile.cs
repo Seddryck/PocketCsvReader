@@ -8,6 +8,7 @@ public sealed class KeyValueProfile : IProfile
         = new(BufferSize: 64 * 1024, ReadAhead: false, RowCountAtStart: false);
 
     public IReadOnlyList<ReaderFilter> Filters { get; init; } = Array.Empty<ReaderFilter>();
+    public IReadOnlyList<IExtractor> Extractors { get; init; } = Array.Empty<IExtractor>();
     public int Skip { get; init; }
     public int? Take { get; init; }
     /// <summary>Trusts that records contain the first record's keys in the same order.</summary>
