@@ -147,6 +147,22 @@ public class ExtractorPipelineTests
     }
 
     [Test]
+    public void ReadFailureAfterInitializationClosesThePipeline()
+    {
+        var events = new List<string>();
+        var reader = Csv().WithExtractor(new Stage("first", events))
+            .WithRowFilter(row => row.GetFieldValue<int>("Id") == 1
+                ? true
+                : throw new InvalidDataException("Test row failure.")).Build();
+        using var rows = reader.ToDataReader(new TrackingStream("source", events, "Id,Name\n1,Ada\n2,Grace\n"u8.ToArray()));
+
+        Assert.That(rows.Read(), Is.True);
+        Assert.Throws<InvalidDataException>(() => rows.Read());
+        Assert.That(events, Is.EqualTo(new[] { "open first", "close first", "close source" }));
+        Assert.Throws<ObjectDisposedException>(() => rows.Read());
+    }
+
+    [Test]
     public void DisposingAnUnreadReaderSkipsExtractionAndReleasesItsSource()
     {
         var events = new List<string>();

@@ -311,7 +311,7 @@ public abstract partial class BaseDataReader<TProfile> : BaseDataRecord<TProfile
             CompleteComputedLayout();
             return true;
         }
-        catch (Exception failure) when (failure is not OperationCanceledException && _extractionStreams is not null && !_isClosed && !_disposed)
+        catch (Exception failure) when (ShouldCloseFailedExtraction(failure))
         {
             CloseAfterExtractionFailureAsync(failure, useAsync: false).GetAwaiter().GetResult();
             throw;
@@ -501,7 +501,7 @@ public abstract partial class BaseDataReader<TProfile> : BaseDataRecord<TProfile
             CompleteComputedLayout();
             return true;
         }
-        catch (Exception failure) when (failure is not OperationCanceledException && _extractionStreams is not null && !_isClosed && !_disposed)
+        catch (Exception failure) when (ShouldCloseFailedExtraction(failure))
         {
             await CloseAfterExtractionFailureAsync(failure, useAsync: true).ConfigureAwait(false);
             throw;
@@ -604,6 +604,9 @@ public abstract partial class BaseDataReader<TProfile> : BaseDataRecord<TProfile
             DisposeStreamsAsync(useAsync: false).GetAwaiter().GetResult();
     }
 
+    private bool ShouldCloseFailedExtraction(Exception failure)
+        => _extractionStreams is not null && !_isClosed && !_disposed && failure is not OperationCanceledException;
+
     private async ValueTask CloseAfterExtractionFailureAsync(Exception failure, bool useAsync)
     {
         _isClosed = true;
@@ -627,21 +630,7 @@ public abstract partial class BaseDataReader<TProfile> : BaseDataRecord<TProfile
             {
                 try
                 {
-                    if (_extractionStreams is { } streams)
-                    {
-                        Exception? failure = null;
-                        while (streams.TryPop(out var stream))
-                        {
-                            try { await DisposeStream(stream, useAsync).ConfigureAwait(false); }
-                            catch (Exception exception) { failure ??= exception; }
-                        }
-                        if (failure is not null)
-                            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(failure);
-                    }
-                    else if (ProcessedStream is not null && ProcessedStream != RawStream)
-                    {
-                        await DisposeStream(ProcessedStream, useAsync).ConfigureAwait(false);
-                    }
+                    await DisposeProcessedStreamsAsync(useAsync).ConfigureAwait(false);
                 }
                 finally
                 {
@@ -650,6 +639,25 @@ public abstract partial class BaseDataReader<TProfile> : BaseDataRecord<TProfile
                 }
             }
         }
+    }
+
+    private async ValueTask DisposeProcessedStreamsAsync(bool useAsync)
+    {
+        if (_extractionStreams is not { } streams)
+        {
+            if (ProcessedStream is not null && ProcessedStream != RawStream)
+                await DisposeStream(ProcessedStream, useAsync).ConfigureAwait(false);
+            return;
+        }
+
+        Exception? failure = null;
+        while (streams.TryPop(out var stream))
+        {
+            try { await DisposeStream(stream, useAsync).ConfigureAwait(false); }
+            catch (Exception exception) { failure ??= exception; }
+        }
+        if (failure is not null)
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(failure);
     }
 
     private static ValueTask DisposeStream(Stream stream, bool useAsync)

@@ -35,54 +35,63 @@ public sealed class IsoBmffBoxExtractor : IExtractor
 
     private Stream? Find(Stream source, long? remaining, int depth, ref int matches)
     {
-        Span<byte> header = stackalloc byte[8];
-        while (remaining != 0)
+        while (remaining != 0 && ReadHeader(source, remaining) is { } box)
         {
-            if (remaining < header.Length)
-                throw new InvalidDataException("An ISO BMFF box header crosses its parent boundary.");
-            if (source.Read(header[..1]) == 0)
+            remaining -= box.Size;
+            if (box.Type != _path[depth])
             {
-                if (remaining is null) return null;
-                throw new InvalidDataException("The ISO BMFF container is truncated.");
+                ExtractionInput.Skip(source, box.PayloadSize);
             }
-            ExtractionInput.ReadExactly(source, header[1..]);
-            uint type = ExtractionInput.BigEndianCode(header[4..]);
-            ulong size = BinaryPrimitives.ReadUInt32BigEndian(header);
-            int headerSize = 8;
-            if (size == 1)
+            else if (depth + 1 < _path.Length)
             {
-                headerSize += 8;
-                if (remaining < headerSize)
-                    throw new InvalidDataException("An extended ISO BMFF header crosses its parent boundary.");
-                ExtractionInput.ReadExactly(source, header);
-                size = BinaryPrimitives.ReadUInt64BigEndian(header);
+                if (Find(source, box.PayloadSize, depth + 1, ref matches) is { } match)
+                    return match;
             }
-            else if (size == 0)
+            else
             {
-                size = (ulong)(remaining ?? throw new NotSupportedException(
-                    "A size-to-end ISO BMFF box requires a known enclosing boundary."));
+                if (--matches == 0)
+                    return new PayloadStream(source, box.PayloadSize);
+                ExtractionInput.Skip(source, box.PayloadSize);
             }
-
-            if (type == Uuid) headerSize += 16;
-            if (size > long.MaxValue || size < (uint)headerSize || (long)size > remaining)
-                throw new InvalidDataException("The ISO BMFF box size exceeds its container boundary or is smaller than its header.");
-            if (type == Uuid) ExtractionInput.Skip(source, 16);
-
-            long payloadSize = (long)size - headerSize;
-            if (type == _path[depth])
-            {
-                if (depth + 1 < _path.Length)
-                {
-                    if (Find(source, payloadSize, depth + 1, ref matches) is { } result)
-                        return result;
-                    remaining -= (long)size;
-                    continue;
-                }
-                if (--matches == 0) return new PayloadStream(source, payloadSize);
-            }
-            ExtractionInput.Skip(source, payloadSize);
-            remaining -= (long)size;
         }
         return null;
     }
+
+    private static BoxHeader? ReadHeader(Stream source, long? remaining)
+    {
+        Span<byte> header = stackalloc byte[8];
+        if (remaining < header.Length)
+            throw new InvalidDataException("An ISO BMFF box header crosses its parent boundary.");
+        if (source.Read(header[..1]) == 0)
+        {
+            if (remaining is null) return null;
+            throw new InvalidDataException("The ISO BMFF container is truncated.");
+        }
+        ExtractionInput.ReadExactly(source, header[1..]);
+        uint type = ExtractionInput.BigEndianCode(header[4..]);
+        ulong size = BinaryPrimitives.ReadUInt32BigEndian(header);
+        int headerSize = 8;
+        if (size == 1)
+        {
+            headerSize += 8;
+            if (remaining < headerSize)
+                throw new InvalidDataException("An extended ISO BMFF header crosses its parent boundary.");
+            ExtractionInput.ReadExactly(source, header);
+            size = BinaryPrimitives.ReadUInt64BigEndian(header);
+        }
+        else if (size == 0)
+        {
+            size = (ulong)(remaining ?? throw new NotSupportedException(
+                "A size-to-end ISO BMFF box requires a known enclosing boundary."));
+        }
+
+        int userTypeSize = type == Uuid ? 16 : 0;
+        headerSize += userTypeSize;
+        if (size < (uint)headerSize || size > (ulong)(remaining ?? long.MaxValue))
+            throw new InvalidDataException("The ISO BMFF box size exceeds its container boundary or is smaller than its header.");
+        ExtractionInput.Skip(source, userTypeSize);
+        return new BoxHeader(type, (long)size, (long)size - headerSize);
+    }
+
+    private readonly record struct BoxHeader(uint Type, long Size, long PayloadSize);
 }

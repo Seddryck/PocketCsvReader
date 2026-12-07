@@ -25,21 +25,7 @@ public sealed class TarEntryExtractor : IExtractor
         var archive = new TarReader(window);
         try
         {
-            TarEntry? selected = null;
-            while (archive.GetNextEntry(copyData: false) is { } entry)
-            {
-                if (entry.EntryType is not (TarEntryType.RegularFile or TarEntryType.V7RegularFile)
-                    || !string.Equals(entry.Name, _entryPath, StringComparison.Ordinal))
-                    continue;
-
-                if (selected is not null)
-                    throw new InvalidDataException($"TAR entry '{_entryPath}' is ambiguous.");
-                selected = entry;
-                if (!source.CanSeek) break;
-            }
-
-            if (selected is null)
-                throw new InvalidDataException($"TAR regular file entry '{_entryPath}' was not found.");
+            var selected = FindEntry(archive, source.CanSeek);
             if (selected.Length > _maxPayloadSize)
                 throw new InvalidDataException($"TAR entry '{_entryPath}' exceeds the configured payload size.");
             return new PayloadStream(selected.DataStream ?? Stream.Null, selected.Length, owner: archive);
@@ -54,5 +40,23 @@ public sealed class TarEntryExtractor : IExtractor
             archive.Dispose();
             throw;
         }
+    }
+
+    private TarEntry FindEntry(TarReader archive, bool checkDuplicates)
+    {
+        TarEntry? selected = null;
+        while (archive.GetNextEntry(copyData: false) is { } entry)
+        {
+            if (entry.EntryType is not (TarEntryType.RegularFile or TarEntryType.V7RegularFile)
+                || !string.Equals(entry.Name, _entryPath, StringComparison.Ordinal))
+                continue;
+
+            if (!checkDuplicates) return entry;
+            if (selected is not null)
+                throw new InvalidDataException($"TAR entry '{_entryPath}' is ambiguous.");
+            selected = entry;
+        }
+
+        return selected ?? throw new InvalidDataException($"TAR regular file entry '{_entryPath}' was not found.");
     }
 }

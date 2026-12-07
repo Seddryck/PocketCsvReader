@@ -32,17 +32,8 @@ public sealed class JpegSegmentExtractor : IExtractor
 
         int remaining = _occurrence;
         var identifier = new byte[_identifier.Length];
-        while (true)
+        while (ReadSegmentMarker(source) is int marker)
         {
-            if (ExtractionInput.ReadByte(source) != 0xFF)
-                throw new InvalidDataException("Expected a JPEG marker.");
-            int marker;
-            do { marker = ExtractionInput.ReadByte(source); } while (marker == 0xFF);
-            if (marker is 0xD9 or 0xDA) break;
-            if (marker == 0x01 || marker is >= 0xD0 and <= 0xD7) continue;
-            if (marker < 0xC0 || marker == 0xD8)
-                throw new InvalidDataException("Invalid JPEG marker before scan data.");
-
             ExtractionInput.ReadExactly(source, bytes);
             int length = BinaryPrimitives.ReadUInt16BigEndian(bytes) - 2;
             ExtractionInput.RequireAvailable(source, length);
@@ -59,18 +50,40 @@ public sealed class JpegSegmentExtractor : IExtractor
                 ExtractionInput.Skip(source, rest);
                 continue;
             }
-            if (_stripIdentifier || identifier.Length == 0) return new PayloadStream(source, rest);
-            if (source.CanSeek)
-            {
-                source.Seek(-identifier.Length, SeekOrigin.Current);
-                return new PayloadStream(source, length);
-            }
-
-            // Replay only the inspected identifier on forward-only input.
-            var prefix = new MemoryStream(identifier, writable: false);
-            return new PrefixedPayloadStream(prefix, new PayloadStream(source, rest));
+            return OpenPayload(source, identifier, rest);
         }
         throw new InvalidDataException($"JPEG marker 0x{_marker:X2} occurrence {_occurrence} was not found.");
+    }
+
+    private static int? ReadSegmentMarker(Stream source)
+    {
+        while (true)
+        {
+            if (ExtractionInput.ReadByte(source) != 0xFF)
+                throw new InvalidDataException("Expected a JPEG marker.");
+            int marker;
+            do { marker = ExtractionInput.ReadByte(source); } while (marker == 0xFF);
+            if (marker is 0xD9 or 0xDA) return null;
+            if (marker is 0x01 or (>= 0xD0 and <= 0xD7)) continue;
+            if (marker < 0xC0 || marker == 0xD8)
+                throw new InvalidDataException("Invalid JPEG marker before scan data.");
+            return marker;
+        }
+    }
+
+    private Stream OpenPayload(Stream source, byte[] identifier, int remainingBytes)
+    {
+        if (_stripIdentifier || identifier.Length == 0)
+            return new PayloadStream(source, remainingBytes);
+        if (source.CanSeek)
+        {
+            source.Seek(-identifier.Length, SeekOrigin.Current);
+            return new PayloadStream(source, remainingBytes + identifier.Length);
+        }
+
+        // Replay only the inspected identifier on forward-only input.
+        var prefix = new MemoryStream(identifier, writable: false);
+        return new PrefixedPayloadStream(prefix, new PayloadStream(source, remainingBytes));
     }
 
     private sealed class PrefixedPayloadStream(Stream prefix, Stream payload) : Stream
