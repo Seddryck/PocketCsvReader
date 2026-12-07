@@ -135,7 +135,7 @@ public static class FlatFileIndexLookup
     }
 
     internal static bool IsUncompressedUtf8(IProfile source)
-        => string.IsNullOrEmpty(source.Resource?.Compression)
+        => source.Extractors.Count == 0 && string.IsNullOrEmpty(source.Resource?.Compression)
             && (string.IsNullOrEmpty(source.Resource?.Encoding) || Encoding.GetEncoding(source.Resource.Encoding).CodePage == Encoding.UTF8.CodePage);
 
     private static NotSupportedException UnsupportedSource()

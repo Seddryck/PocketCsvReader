@@ -59,6 +59,12 @@ public class DecompressorFactory
     public void Clear()
         => Decompressors.Clear();
 
+    internal static IDecompressor ForExtraction(string key)
+    {
+        var decompressor = Streaming().GetDecompressor(key);
+        return decompressor is ZipDecompressor ? new ZipDecompressor(ZipDecompressor.DecompressForExtraction) : decompressor;
+    }
+
     public static DecompressorFactory Streaming()
         => new ((factory) =>
             {

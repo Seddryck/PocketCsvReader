@@ -117,12 +117,26 @@ Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "PocketCsvReader.Parquet", "
 EndProject
 Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "PocketCsvReader.Parquet.Testing", "PocketCsvReader.Parquet.Testing\PocketCsvReader.Parquet.Testing.csproj", "{30F362F2-46E3-4378-894C-0B9BD933B502}"
 EndProject
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "Extractors", "Extractors", "{03DD25B3-3E6E-45EE-8474-B5DD2BD85B7C}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "PocketCsvReader.Extractors", "PocketCsvReader.Extractors\PocketCsvReader.Extractors.csproj", "{5B835E8E-222B-4430-B638-5325416D6102}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "PocketCsvReader.Extractors.Testing", "PocketCsvReader.Extractors.Testing\PocketCsvReader.Extractors.Testing.csproj", "{B375778C-1BA2-4F25-ACEF-4E542FC14141}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
 		Release|Any CPU = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+		{5B835E8E-222B-4430-B638-5325416D6102}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{5B835E8E-222B-4430-B638-5325416D6102}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{5B835E8E-222B-4430-B638-5325416D6102}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{5B835E8E-222B-4430-B638-5325416D6102}.Release|Any CPU.Build.0 = Release|Any CPU
+		{B375778C-1BA2-4F25-ACEF-4E542FC14141}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{B375778C-1BA2-4F25-ACEF-4E542FC14141}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{B375778C-1BA2-4F25-ACEF-4E542FC14141}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{B375778C-1BA2-4F25-ACEF-4E542FC14141}.Release|Any CPU.Build.0 = Release|Any CPU
 		{AE722BCB-3FEA-4974-BF02-40BDD6129F8B}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
 		{AE722BCB-3FEA-4974-BF02-40BDD6129F8B}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{AE722BCB-3FEA-4974-BF02-40BDD6129F8B}.Release|Any CPU.ActiveCfg = Release|Any CPU
@@ -264,6 +278,8 @@ Global
 		HideSolutionNode = FALSE
 	EndGlobalSection
 	GlobalSection(NestedProjects) = preSolution
+		{5B835E8E-222B-4430-B638-5325416D6102} = {03DD25B3-3E6E-45EE-8474-B5DD2BD85B7C}
+		{B375778C-1BA2-4F25-ACEF-4E542FC14141} = {03DD25B3-3E6E-45EE-8474-B5DD2BD85B7C}
 		{22E05416-1E05-42C8-A797-AD01CA55039A} = {EAF39656-5D7B-4161-A757-DCA6A5DBBF55}
 		{5B0D8102-4ADC-43CB-B636-7BB9B7517AB9} = {D720F2B7-C8EB-40D0-849F-8C3BB68F82B2}
 		{312E60AC-77AD-4361-8078-63945F9B958D} = {EAF39656-5D7B-4161-A757-DCA6A5DBBF55}

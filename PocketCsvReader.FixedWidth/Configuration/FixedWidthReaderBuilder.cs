@@ -53,7 +53,7 @@ public sealed class FixedWidthReaderBuilder : ReaderBuilder<FixedWidthReaderBuil
             BuildSchema(),
             BuildResource(),
             BuildParsers(),
-            BuildParserOptimizations()) { Filters = BuildFilters(), Skip = Skip, Take = Take };
+            BuildParserOptimizations()) { Extractors = BuildExtractors(), Filters = BuildFilters(), Skip = Skip, Take = Take };
         return new FixedWidthReader(profile);
     }
 }

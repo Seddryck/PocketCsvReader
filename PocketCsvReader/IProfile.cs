@@ -12,6 +12,7 @@ public interface IProfile
     ResourceDescriptor? Resource { get; }
     RuntimeParsersDescriptor? Parsers { get; }
     IReadOnlyList<ReaderFilter> Filters => Array.Empty<ReaderFilter>();
+    IReadOnlyList<IExtractor> Extractors => Array.Empty<IExtractor>();
     int Skip => 0;
     int? Take => null;
     bool TrackPosition => false;

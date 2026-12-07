@@ -36,6 +36,7 @@ public sealed class MarkdownReaderBuilder : ReaderBuilder<MarkdownReaderBuilder>
         => new(new MarkdownProfile(_skipTables, _textMarker,
             BuildSchema(), BuildResource(), BuildParsers(), BuildParserOptimizations())
         {
+            Extractors = BuildExtractors(),
             Filters = BuildFilters(),
             Skip = Skip,
             Take = Take,

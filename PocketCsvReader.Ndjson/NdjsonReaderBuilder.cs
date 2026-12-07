@@ -107,6 +107,7 @@ public class NdjsonReaderBuilder : ReaderBuilder<NdjsonReaderBuilder>
             _stableFieldLayout,
             _recordPath)
         {
+            Extractors = BuildExtractors(),
             Filters = BuildFilters(), Skip = Skip, Take = Take,
             AllowMissingProjectedProperties = _allowMissingProjectedProperties
         });

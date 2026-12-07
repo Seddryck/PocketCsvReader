@@ -129,6 +129,10 @@ jobs:
             artifact: markdown
             project: PocketCsvReader.Markdown.Testing/PocketCsvReader.Markdown.Testing.csproj
             include: '[PocketCsvReader.Markdown]*'
+          - name: PocketCsvReader.Extractors
+            artifact: extractors
+            project: PocketCsvReader.Extractors.Testing/PocketCsvReader.Extractors.Testing.csproj
+            include: '[PocketCsvReader.Extractors]*'
           - name: PocketCsvReader.KeyValue
             artifact: key-value
             project: PocketCsvReader.KeyValue.Testing/PocketCsvReader.KeyValue.Testing.csproj
@@ -325,6 +329,9 @@ jobs:
           - name: PocketCsvReader.Markdown
             artifact: markdown
             project: PocketCsvReader.Markdown/PocketCsvReader.Markdown.csproj
+          - name: PocketCsvReader.Extractors
+            artifact: extractors
+            project: PocketCsvReader.Extractors/PocketCsvReader.Extractors.csproj
           - name: PocketCsvReader.KeyValue
             artifact: key-value
             project: PocketCsvReader.KeyValue/PocketCsvReader.KeyValue.csproj

@@ -54,6 +54,7 @@ public abstract class KeyValueReaderBuilder<TBuilder> : ReaderBuilder<TBuilder>
         {
             Projection = _projection,
             StableFieldLayout = _stableFieldLayout,
+            Extractors = BuildExtractors(),
             Filters = BuildFilters(),
             Skip = Skip,
             Take = Take

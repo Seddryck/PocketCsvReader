@@ -98,7 +98,7 @@ internal static class CsvStreamSource
         }
     }
 
-    private sealed class PrefixStream(ReadOnlyMemory<byte> prefix, Stream stream, bool leaveOpen, bool fillReads) : Stream
+    internal sealed class PrefixStream(ReadOnlyMemory<byte> prefix, Stream stream, bool leaveOpen, bool fillReads) : Stream
     {
         private ReadOnlyMemory<byte> _prefix = prefix;
         public override bool CanRead => stream.CanRead;

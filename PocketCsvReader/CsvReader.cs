@@ -85,6 +85,7 @@ namespace PocketCsvReader
                 ParserOptimizations = profile.ParserOptimizations with { BufferSize = bufferSize },
                 BadDataPolicy = profile.BadDataPolicy,
                 Filters = profile.Filters,
+                Extractors = profile.Extractors,
                 Skip = profile.Skip,
                 Take = profile.Take,
                 Projection = profile.Projection,

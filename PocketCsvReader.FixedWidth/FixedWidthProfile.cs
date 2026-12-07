@@ -7,6 +7,7 @@ namespace PocketCsvReader.FixedWidth;
 public sealed class FixedWidthProfile : IProfile
 {
     public IReadOnlyList<ReaderFilter> Filters { get; init; } = Array.Empty<ReaderFilter>();
+    public IReadOnlyList<IExtractor> Extractors { get; init; } = Array.Empty<IExtractor>();
     public int Skip { get; init; }
     public int? Take { get; init; }
     public FixedWidthDescriptor Descriptor { get; }

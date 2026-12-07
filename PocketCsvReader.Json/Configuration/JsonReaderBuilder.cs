@@ -82,6 +82,7 @@ public class JsonReaderBuilder : ReaderBuilder<JsonReaderBuilder>
             _allowTrailingCommas)
         {
             StableFieldLayout = _stableFieldLayout,
+            Extractors = BuildExtractors(),
             Filters = BuildFilters(),
             Skip = Skip,
             Take = Take

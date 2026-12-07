@@ -67,6 +67,7 @@ public sealed class JsonTableReaderBuilder : ReaderBuilder<JsonTableReaderBuilde
             allowComments: _allowComments,
             allowTrailingCommas: _allowTrailingCommas)
         {
+            Extractors = BuildExtractors(),
             Filters = BuildFilters(),
             Skip = Skip,
             Take = Take

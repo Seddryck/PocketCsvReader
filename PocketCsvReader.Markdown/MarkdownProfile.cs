@@ -13,6 +13,7 @@ public sealed class MarkdownProfile : IProfile
     public bool TrackPosition => ParserOptimizations.TrackPosition;
     public StreamInitializationOptions StreamInitialization => StreamInitializationOptions.ForwardOnly;
     public IReadOnlyList<ReaderFilter> Filters { get; init; } = Array.Empty<ReaderFilter>();
+    public IReadOnlyList<IExtractor> Extractors { get; init; } = Array.Empty<IExtractor>();
     public int Skip { get; init; }
     public int? Take { get; init; }
     public BadDataPolicy? BadDataPolicy { get; init; }

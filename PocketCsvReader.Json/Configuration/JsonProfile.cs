@@ -5,6 +5,7 @@ namespace PocketCsvReader.Json.Configuration;
 public class JsonProfile : IProfile
 {
     public IReadOnlyList<ReaderFilter> Filters { get; init; } = Array.Empty<ReaderFilter>();
+    public IReadOnlyList<IExtractor> Extractors { get; init; } = Array.Empty<IExtractor>();
     public int Skip { get; init; }
     public int? Take { get; init; }
     /// <summary>Trusts that object records have the first record's recursive field layout.</summary>

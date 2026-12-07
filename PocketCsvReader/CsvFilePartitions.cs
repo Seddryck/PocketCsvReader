@@ -47,7 +47,7 @@ internal sealed class CsvFilePartitions
     }
 
     private static bool SupportsInput(CsvProfile profile)
-        => profile.Resource?.Compression is null or ""
+        => profile.Extractors.Count == 0 && profile.Resource?.Compression is null or ""
             && (string.IsNullOrEmpty(profile.Resource?.Encoding)
                 || string.Equals(profile.Resource.Encoding, Encoding.UTF8.WebName, StringComparison.OrdinalIgnoreCase))
             && !profile.TrackPosition && profile.RowNumber is null && profile.Skip == 0 && profile.Take is null

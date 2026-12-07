@@ -23,6 +23,7 @@ $packageIds = @(
     'PocketCsvReader.Parquet',
     'PocketCsvReader.FixedWidth',
     'PocketCsvReader.Markdown',
+    'PocketCsvReader.Extractors',
     'PocketCsvReader.KeyValue',
     'PocketCsvReader.WebLogs',
     'PocketCsvReader.SecurityLogs',
