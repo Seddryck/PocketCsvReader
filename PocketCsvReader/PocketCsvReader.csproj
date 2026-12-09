@@ -18,6 +18,6 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
   <ItemGroup Condition="'$(TargetFramework)' == 'net8.0'">
-    <PackageReference Include="Microsoft.Bcl.Memory" Version="11.0.0" />
+    <PackageReference Include="Microsoft.Bcl.Memory" Version="11.0.1" />
   </ItemGroup>
 </Project>
