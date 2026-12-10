@@ -23,7 +23,7 @@ jobs:
         run: python3 -m unittest discover -s .github/tools -p 'test_check_docs.py'
       - name: Check navigation and compile runnable examples
         run: python3 .github/tools/check_docs.py --examples
-      - uses: ruby/setup-ruby@145243922b4465b78e04dd66294782c7de45901f # v1
+      - uses: ruby/setup-ruby@7eaac3fe3108dfb746bef3a3c1a21344d57923c7 # v1
         with:
           ruby-version: '3.3'
           bundler: '2.3.18'
