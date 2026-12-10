@@ -3,7 +3,7 @@
     <Description>Opt-in span-based Chrononuensis temporal parsers for PocketCsvReader.</Description>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="Chrononuensis" Version="0.32.1" />
+    <PackageReference Include="Chrononuensis" Version="0.32.2" />
     <ProjectReference Include="..\PocketCsvReader\PocketCsvReader.csproj" />
   </ItemGroup>
 </Project>
