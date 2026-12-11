@@ -6,6 +6,6 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\PocketCsvReader\PocketCsvReader.csproj" />
-    <PackageReference Include="MetadataExtractor" Version="2.9.3" />
+    <PackageReference Include="MetadataExtractor" Version="2.10.0" />
   </ItemGroup>
 </Project>
