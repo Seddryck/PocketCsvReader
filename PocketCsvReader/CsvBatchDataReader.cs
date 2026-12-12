@@ -195,8 +195,10 @@ public class CsvBatchDataReader : IAsyncDataReader, IFieldValueReader, ISourceNu
             input.Validate(readerName, allowsText, useAsync);
             var info = new ReaderSourceInfo(input.Path, input.Partition);
             if (input.OpenText is { } openText)
+            {
                 return new(null, OpenedReader: new CsvDataReader(openText(), reader.Profile, input.LeaveTextOpen),
                     Source: info);
+            }
             return new(await input.OpenBytes(readerName, useAsync, seekable: false, token).ConfigureAwait(false),
                 Source: info);
         }
@@ -470,7 +472,9 @@ public class CsvBatchDataReader : IAsyncDataReader, IFieldValueReader, ISourceNu
     private void SetOwnedCurrent(string[]? fields, int rowNumber, ReaderInput input)
     {
         if (input.OpenedReader is { } opened)
+        {
             Current = opened;
+        }
         else
         {
             var stream = _currentStream ?? throw new InvalidOperationException("A stream factory returned null.");
