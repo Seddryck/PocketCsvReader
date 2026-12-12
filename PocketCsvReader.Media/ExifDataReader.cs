@@ -52,6 +52,7 @@ internal sealed class ExifDataReader(
             if (source is null) return false;
             await using (source.ConfigureAwait(false))
                 ReadMetadata(source);
+            cancellationToken.ThrowIfCancellationRequested();
             return _hasCurrent = true;
         }
         finally { ExitOperation(); }

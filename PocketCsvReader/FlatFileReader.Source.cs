@@ -28,7 +28,7 @@ public abstract partial class FlatFileReader<TProfile, TDataReader>
     public DataTable ToDataTable(ReaderSource source)
     {
         using var rows = OpenSource(source, useAsync: false, default).GetAwaiter().GetResult();
-        return DataReaderMaterializer.ToDataTable(rows);
+        return DataReaderMaterializer.ToDataTable(rows, validateLayout: rows is not CsvDataReader);
     }
 
     public DataTable ToDataTable() => ToDataTable(BoundSource);

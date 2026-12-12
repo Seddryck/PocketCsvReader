@@ -297,4 +297,17 @@ public class MarkdownReaderTests
             return length;
         }
     }
+
+    [Test]
+    public async Task ReaderSourceOutputs_ReadSelectedTable()
+    {
+        var source = ReaderSource.Text("| Name |\n| --- |\n| Ada |\n");
+        var builder = new MarkdownReaderBuilder();
+        Assert.That(builder.Build().ToDictionaries(source).Single()["Name"], Is.EqualTo("Ada"));
+
+        await using var rows = builder.From(source).Build().ToDictionariesAsync().GetAsyncEnumerator();
+        Assert.That(await rows.MoveNextAsync(), Is.True);
+        Assert.That(rows.Current["Name"], Is.EqualTo("Ada"));
+        Assert.That(await rows.MoveNextAsync(), Is.False);
+    }
 }

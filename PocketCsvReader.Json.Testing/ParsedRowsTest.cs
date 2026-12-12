@@ -40,4 +40,18 @@ public class ParsedRowsTest
         Assert.That(dictionaries[1].Keys, Is.EqualTo(new[] { "name" }));
         Assert.That(dictionaries[2]["id"], Is.EqualTo(2));
     }
+
+    [TestCase("[{\"name\":\"Ada\"}]")]
+    [TestCase("[/* JSONC */{\"name\":\"Ada\"}]")]
+    public async Task ReaderSourceOutputs_JsonAndJsoncUseTheSameRowShape(string document)
+    {
+        var source = ReaderSource.Text(document);
+        var builder = new JsonReaderBuilder().WithComments();
+        Assert.That(builder.Build().ToDictionaries(source).Single()["name"], Is.EqualTo("Ada"));
+
+        await using var rows = builder.From(source).Build().ToDictionariesAsync().GetAsyncEnumerator();
+        Assert.That(await rows.MoveNextAsync(), Is.True);
+        Assert.That(rows.Current["name"], Is.EqualTo("Ada"));
+        Assert.That(await rows.MoveNextAsync(), Is.False);
+    }
 }

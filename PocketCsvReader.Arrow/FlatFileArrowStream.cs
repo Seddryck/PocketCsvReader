@@ -36,7 +36,7 @@ internal sealed class FlatFileArrowStream : IArrowArrayStream
         // is no current data record from which to get FieldCount.
         _layout = hasRow
             ? ArrowBatchLayout.Create(reader)
-            : ArrowBatchLayout.Create(reader, (reader as CsvDataReader)?.Fields?.Length ?? 0);
+            : ArrowBatchLayout.Create(reader, reader is CsvDataReader csv ? csv.Fields?.Length ?? 0 : _dbReader?.FieldCount ?? 0);
     }
 
     public Schema Schema => _layout.Schema;

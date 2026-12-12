@@ -18,14 +18,15 @@ public static partial class ArrowReaderExtensions
     public static IArrowArrayStream ToArrowStream(this IRowReader reader, ArrowOptions? options = null)
         => reader.ToArrowStream(RowReaderExtensions.GetBoundSource(reader), options);
 
-    public static ValueTask<IArrowArrayStream> ToArrowStreamAsync(this IRowReader reader, ReaderSource source,
+    public static async ValueTask<IArrowArrayStream> ToArrowStreamAsync(this IRowReader reader, ReaderSource source,
         ArrowOptions? options = null, CancellationToken cancellationToken = default)
     {
         RowReaderExtensions.ValidateSource(reader, source, useAsync: true, single: true);
         cancellationToken.ThrowIfCancellationRequested();
         int batchSize = SourceBatchSize(options);
-        return FlatFileArrowStream.OpenAsync(reader.ToDbDataReader(source), batchSize, cancellationToken,
-            validateLayout: true);
+        var rows = await reader.ToDbDataReaderAsync(source, cancellationToken).ConfigureAwait(false);
+        return await FlatFileArrowStream.OpenAsync(rows, batchSize, cancellationToken,
+            validateLayout: true).ConfigureAwait(false);
     }
 
     public static ValueTask<IArrowArrayStream> ToArrowStreamAsync(this IRowReader reader, ArrowOptions? options = null,
@@ -57,7 +58,8 @@ public static partial class ArrowReaderExtensions
         RowReaderExtensions.ValidateSource(reader, source, useAsync: true);
         cancellationToken.ThrowIfCancellationRequested();
         int batchSize = SourceBatchSize(options);
-        using var stream = await FlatFileArrowStream.OpenAsync(reader.ToDbDataReader(source), batchSize, cancellationToken,
+        var rows = await reader.ToDbDataReaderAsync(source, cancellationToken).ConfigureAwait(false);
+        using var stream = await FlatFileArrowStream.OpenAsync(rows, batchSize, cancellationToken,
             validateLayout: true).ConfigureAwait(false);
         while (await stream.ReadNextRecordBatchAsync(cancellationToken).ConfigureAwait(false) is { } batch)
             yield return batch;

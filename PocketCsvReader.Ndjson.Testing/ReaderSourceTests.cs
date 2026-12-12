@@ -24,4 +24,20 @@ public class ReaderSourceTests
         Assert.That(boundRows.Read(), Is.True);
         Assert.That(boundRows["name"], Is.EqualTo("Ada"));
     }
+
+    [Test]
+    public async Task ShapedOutputsFollowEachRowButTablesRequireStableNames()
+    {
+        var source = ReaderSource.Text("{\"name\":\"Ada\"}\n{\"city\":\"Brussels\"}\n");
+        var reader = new NdjsonReaderBuilder().WithDialect(dialect => dialect.WithLineTerminator("\n")).From(source).Build();
+        await using var rows = reader.ToDictionariesAsync().GetAsyncEnumerator();
+        Assert.That(await rows.MoveNextAsync(), Is.True);
+        Assert.That(rows.Current.Keys, Is.EqualTo(new[] { "name" }));
+        Assert.That(await rows.MoveNextAsync(), Is.True);
+        Assert.That(rows.Current.Keys, Is.EqualTo(new[] { "city" }));
+        Assert.That(() => reader.ToDataTable(), Throws.TypeOf<InvalidDataException>()
+            .With.Message.Contains("stable name"));
+        Assert.That(() => reader.ToDataTable(DataTableColumnTypes.Schema), Throws.TypeOf<InvalidDataException>()
+            .With.Message.Contains("stable name"));
+    }
 }

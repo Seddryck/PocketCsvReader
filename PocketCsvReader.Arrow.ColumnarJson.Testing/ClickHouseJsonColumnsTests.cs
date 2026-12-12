@@ -31,6 +31,26 @@ public class ClickHouseJsonColumnsTests
     }
 
     [Test]
+    public void ScalarRowsSupportTypedTablesAndRejectListColumns()
+    {
+        const string document = """{"enabled":[true,false],"label":["Ada",null],"id":["18446744073709551615",1]}""";
+        var source = ReaderSource.Text(document);
+        IRowReader reader = new ClickHouseJsonColumnsReader(Schema);
+        using var table = reader.ToDataTable(source, DataTableColumnTypes.Schema);
+        Assert.That(table.Columns["id"]!.DataType, Is.EqualTo(typeof(ulong)));
+        Assert.That(table.Rows[0]["id"], Is.EqualTo(ulong.MaxValue));
+        Assert.That(table.Rows[1]["label"], Is.SameAs(DBNull.Value));
+
+        var listSchema = new Schema.Builder().Field(new Field("items", new ListType(Int32Type.Default), true)).Build();
+        var listReader = new ClickHouseJsonColumnsReader(listSchema);
+        var listSource = ReaderSource.Text("""{"items":[[1,2],null]}""");
+        Assert.That(() => listReader.ToDataReader(listSource), Throws.TypeOf<NotSupportedException>()
+            .With.Message.Contains("'items'"));
+        using var batch = listReader.ToArrowBatches(listSource).Single();
+        Assert.That(batch.Column(0), Is.TypeOf<ListArray>());
+    }
+
+    [Test]
     public void DecodesDatesAndListValues()
     {
         var schema = new Schema.Builder()

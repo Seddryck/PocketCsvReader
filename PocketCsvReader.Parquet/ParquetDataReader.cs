@@ -10,7 +10,14 @@ namespace PocketCsvReader.Parquet;
 /// </summary>
 public sealed class ParquetDataReader : DbDataReader
 {
+#if NET9_0_OR_GREATER
+    private readonly System.Threading.Lock _gate = new();
+#else
+    private readonly object _gate = new();
+#endif
     private readonly ParquetFileReader _file;
+    private readonly AsyncParquetInput? _asyncInput;
+    private readonly Stream? _ownedInput;
     private readonly ColumnInfo[] _columns;
     private readonly int _rowGroupCount;
     private readonly bool _hasRows;
@@ -20,9 +27,12 @@ public sealed class ParquetDataReader : DbDataReader
     private int _rowCount;
     private bool _closed;
 
-    internal ParquetDataReader(ParquetFileReader file, IReadOnlyList<string>? columns)
+    internal ParquetDataReader(ParquetFileReader file, IReadOnlyList<string>? columns,
+        AsyncParquetInput? asyncInput = null, Stream? ownedInput = null, CancellationToken cancellationToken = default)
     {
         _file = file;
+        _asyncInput = asyncInput;
+        _ownedInput = ownedInput;
         try
         {
             var metadata = file.FileMetaData;
@@ -30,6 +40,7 @@ public sealed class ParquetDataReader : DbDataReader
             _hasRows = metadata.NumRows > 0;
 
             _columns = SelectColumns(metadata.Schema, file.LogicalTypeFactory, columns);
+            cancellationToken.ThrowIfCancellationRequested();
         }
         catch
         {
@@ -53,6 +64,57 @@ public sealed class ParquetDataReader : DbDataReader
     public override object this[string name] => GetValue(GetOrdinal(name));
 
     public override bool Read()
+    {
+        lock (_gate)
+            return ReadCore();
+    }
+
+    public override async Task<bool> ReadAsync(CancellationToken cancellationToken)
+    {
+        if (_asyncInput is null)
+            return await base.ReadAsync(cancellationToken).ConfigureAwait(false);
+
+        lock (_gate)
+        {
+            EnsureOpen();
+            cancellationToken.ThrowIfCancellationRequested();
+            if (_values is not null && _rowIndex + 1 < _rowCount)
+            {
+                _rowIndex++;
+                return true;
+            }
+        }
+
+        return await Task.Run(() => ReadWithAsyncInput(cancellationToken), cancellationToken).ConfigureAwait(false);
+    }
+
+    private bool ReadWithAsyncInput(CancellationToken cancellationToken)
+    {
+        lock (_gate)
+        {
+            EnsureOpen();
+            cancellationToken.ThrowIfCancellationRequested();
+            _asyncInput!.CancellationToken = cancellationToken;
+            try
+            {
+                var hasRow = ReadCore();
+                cancellationToken.ThrowIfCancellationRequested();
+                return hasRow;
+            }
+            catch
+            {
+                CloseCore();
+                cancellationToken.ThrowIfCancellationRequested();
+                throw;
+            }
+            finally
+            {
+                _asyncInput.CancellationToken = default;
+            }
+        }
+    }
+
+    private bool ReadCore()
     {
         EnsureOpen();
         if (_values is not null && _rowIndex + 1 < _rowCount)
@@ -102,10 +164,17 @@ public sealed class ParquetDataReader : DbDataReader
 
     public override void Close()
     {
+        lock (_gate)
+            CloseCore();
+    }
+
+    private void CloseCore()
+    {
         if (IsClosed)
             return;
         _closed = true;
         _values = null;
+        using var input = _ownedInput;
         _file.Dispose();
     }
 

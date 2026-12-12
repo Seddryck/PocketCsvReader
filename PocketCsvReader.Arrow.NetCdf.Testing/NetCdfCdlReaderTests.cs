@@ -43,6 +43,21 @@ public sealed class NetCdfCdlReaderTests
     }
 
     [Test]
+    public async Task ScalarRowsFollowConfiguredProjectionAcrossBatches()
+    {
+        IRowReader reader = new NetCdfCdlReader(new() { BatchSize = 1 });
+        var source = ReaderSource.Text(Weather);
+        using var table = reader.ToDataTable(source, DataTableColumnTypes.Schema);
+        Assert.That(table.Rows, Has.Count.EqualTo(4));
+        Assert.That(table.Columns["quality"]!.DataType, Is.EqualTo(typeof(short)));
+
+        var temperatures = new List<float>();
+        await foreach (var value in reader.MapRowsAsync(source, row => row.GetFloat(row.GetOrdinal("temperature"))))
+            temperatures.Add(value);
+        Assert.That(temperatures, Is.EqualTo(new[] { 18.5f, 19.0f, 17.2f, 18.1f }));
+    }
+
+    [Test]
     public void FlattensAndBroadcastsAcrossBatchBoundaries()
     {
         using var input = Input(Weather);

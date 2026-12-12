@@ -57,6 +57,23 @@ public class AvroReaderTests
         Assert.That(input.Disposed, Is.False);
     }
 
+    [Test]
+    public async Task AsyncRowsUseAnAsyncFactoryAndReadOnlyAsynchronously()
+    {
+        var input = new ChunkedInput(CreateFile(2), 7, asyncOnly: true);
+        var source = ReaderSource.From(_ => ValueTask.FromResult<Stream>(input));
+        IRowReader avro = new AvroReader();
+
+        await foreach (var row in avro.ToObjectArraysAsync(source))
+        {
+            Assert.That(row, Is.EqualTo(new object?[] { 0L, null, new byte[] { 3, 0 } }));
+            break;
+        }
+
+        Assert.That(input.AsyncReads, Is.Positive);
+        Assert.That(input.Disposed, Is.True);
+    }
+
     [TestCase("null")]
     [TestCase("deflate")]
     [TestCase("snappy")]
@@ -158,12 +175,22 @@ public class AvroReaderTests
     }
 
     [Test]
-    public void EmptyFileKeepsItsSchema()
+    public async Task EmptyFileKeepsItsSchema()
     {
         using var rows = new AvroReader().ToDataReader(new MemoryStream(CreateFile(0)));
         Assert.That(rows.FieldCount, Is.EqualTo(3));
         Assert.That(rows.HasRows, Is.False);
         Assert.That(rows.Read(), Is.False);
+
+        IRowReader avro = new AvroReader();
+        var source = ReaderSource.From(CreateFile(0));
+        using var table = avro.ToDataTable(source, DataTableColumnTypes.Schema);
+        Assert.That(table.Columns["id"]!.DataType, Is.EqualTo(typeof(long)));
+        Assert.That(table.Rows, Is.Empty);
+
+        using var arrow = await avro.ToArrowStreamAsync(source);
+        Assert.That(arrow.Schema.FieldsList.Select(field => field.Name), Is.EqualTo(new[] { "id", "text", "payload" }));
+        Assert.That(await arrow.ReadNextRecordBatchAsync(), Is.Null);
     }
 
     [Test]

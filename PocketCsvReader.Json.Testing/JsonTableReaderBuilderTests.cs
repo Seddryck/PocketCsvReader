@@ -70,4 +70,17 @@ public class JsonTableReaderBuilderTests
     }
 
     private static MemoryStream Input(string content) => new(Encoding.UTF8.GetBytes(content));
+
+    [Test]
+    public async Task ReaderSourceOutputs_JsonTableUsesHeaderNames()
+    {
+        var source = ReaderSource.Text("""[["id","name"],[1,"Ada"]]""");
+        var builder = new JsonTableReaderBuilder();
+        Assert.That(builder.Build().ToDictionaries(source).Single()["name"], Is.EqualTo("Ada"));
+
+        await using var rows = builder.From(source).Build().ToDictionariesAsync().GetAsyncEnumerator();
+        Assert.That(await rows.MoveNextAsync(), Is.True);
+        Assert.That(rows.Current["name"], Is.EqualTo("Ada"));
+        Assert.That(await rows.MoveNextAsync(), Is.False);
+    }
 }
