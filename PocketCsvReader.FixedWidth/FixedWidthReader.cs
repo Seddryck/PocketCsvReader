@@ -59,9 +59,7 @@ public sealed class FixedWidthReader : FlatFileReader<FixedWidthProfile, FixedWi
     }
 
     private static ConstructorInfo ResolveConstructor<T>(int fieldCount)
-        => typeof(T).GetConstructors(BindingFlags.Public | BindingFlags.Instance)
-            .SingleOrDefault(ctor => ctor.GetParameters().Length == fieldCount)
-            ?? throw new InvalidOperationException($"Type '{typeof(T).Name}' must expose one public constructor with {fieldCount} parameters.");
+        => RowConstructor<T>.Resolve(fieldCount);
 
     private static T InvokeConstructor<T>(ConstructorInfo constructor, FixedWidthDataReader reader)
     {

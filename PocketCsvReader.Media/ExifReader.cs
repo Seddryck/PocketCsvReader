@@ -5,7 +5,7 @@ using MetadataDirectory = MetadataExtractor.Directory;
 namespace PocketCsvReader.Media;
 
 /// <summary>Creates forward-only readers over images whose extractors expose TIFF-framed EXIF.</summary>
-public sealed class ExifReader : ReaderWithSource
+public sealed class ExifReader : ReaderWithSource, IRowReader
 {
     private readonly IExtractor[] _extractors;
     private readonly ExifColumn[] _columns;

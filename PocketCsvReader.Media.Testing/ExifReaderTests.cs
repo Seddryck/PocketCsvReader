@@ -1,4 +1,5 @@
 using NUnit.Framework;
+using PocketCsvReader.Arrow;
 using PocketCsvReader.Extractors;
 using PocketCsvReader.Media.Configuration;
 using static PocketCsvReader.Media.Testing.ExifFixture;
@@ -7,6 +8,21 @@ namespace PocketCsvReader.Media.Testing;
 
 public sealed class ExifReaderTests
 {
+    [Test]
+    public void RowReaderContract_ExifProducesSharedRowsAndArrow()
+    {
+        IRowReader exif = Builder().WithTag<string>(ExifTag.Model, "Camera")
+            .WithTag<DateTime>(ExifTag.DateTimeOriginal, "CapturedAt")
+            .From(ReaderSource.From(Jpeg("Pocket Camera"))).Build();
+
+        Assert.That(exif.ToDictionaries().Single()["Camera"], Is.EqualTo("Pocket Camera"));
+        using var table = exif.ToDataTable();
+        Assert.That(table.Rows[0]["CapturedAt"], Is.EqualTo("12/07/2026 09:08:07"));
+
+        using var batch = exif.ToArrowBatches().Single();
+        Assert.That(((Apache.Arrow.StringArray)batch.Column(0)).GetString(0), Is.EqualTo("Pocket Camera"));
+    }
+
     [Test]
     public async Task ReaderSourceTests_BoundExifReaderAwaitsAByteOpener()
     {

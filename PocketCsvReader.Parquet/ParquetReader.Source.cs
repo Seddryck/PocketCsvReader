@@ -1,11 +1,14 @@
+using System.Data.Common;
 using Apache.Arrow;
 using Apache.Arrow.Ipc;
 using PocketCsvReader.Arrow;
 
 namespace PocketCsvReader.Parquet;
 
-public sealed partial class ParquetReader
+public sealed partial class ParquetReader : IRowReader
 {
+    public DbDataReader ToDbDataReader(ReaderSource source) => ToDataReader(source);
+
     public ParquetDataReader ToDataReader(ReaderSource source, IReadOnlyList<string>? columns = null)
         => ReaderSourceOperations.Open(source, nameof(ParquetReader), stream => ToDataReader(stream, columns), seekable: true);
 

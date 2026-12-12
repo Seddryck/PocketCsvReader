@@ -1,11 +1,14 @@
+using System.Data.Common;
 using Apache.Arrow;
 using Apache.Arrow.Ipc;
 using PocketCsvReader.Arrow;
 
 namespace PocketCsvReader.Avro;
 
-public sealed partial class AvroReader
+public sealed partial class AvroReader : IRowReader
 {
+    public DbDataReader ToDbDataReader(ReaderSource source) => ToDataReader(source);
+
     public AvroDataReader ToDataReader(ReaderSource source, IReadOnlyList<string>? columns = null)
         => ReaderSourceOperations.Open(source, nameof(AvroReader), stream => ToDataReader(stream, columns));
 

@@ -1,4 +1,6 @@
 using System.Data;
+using System.Data.Common;
+using System.Globalization;
 using System.Dynamic;
 
 namespace PocketCsvReader;
@@ -23,7 +25,7 @@ internal static class DataReaderMaterializer
         }
     }
 
-    public static DataTable ToDataTable(IDataReader reader)
+    public static DataTable ToDataTable(IDataReader reader, bool validateLayout = false)
     {
         ArgumentNullException.ThrowIfNull(reader);
         var table = new DataTable();
@@ -36,7 +38,7 @@ internal static class DataReaderMaterializer
         for (var index = 0; index < fieldCount; index++)
             table.Columns.Add(reader.GetName(index), hasRowNumber && index == 0 ? typeof(int) : typeof(string));
 
-        AddRows(table, reader, hasRowNumber, useSchema: false);
+        AddRows(table, reader, hasRowNumber, useSchema: false, validateLayout);
         return table;
     }
 
@@ -59,19 +61,24 @@ internal static class DataReaderMaterializer
         return table;
     }
 
-    private static void AddRows(DataTable table, IDataReader reader, bool hasRowNumber, bool useSchema)
+    private static void AddRows(DataTable table, IDataReader reader, bool hasRowNumber, bool useSchema,
+        bool validateLayout = false)
     {
         var fieldCount = table.Columns.Count;
         do
         {
+            if (validateLayout && reader.FieldCount != fieldCount)
+                throw new InvalidDataException("A DataTable requires the same column count throughout the input.");
             var row = table.NewRow();
             for (var index = 0; index < fieldCount; index++)
             {
+                if (validateLayout && reader.GetName(index) != table.Columns[index].ColumnName)
+                    throw new InvalidDataException($"A DataTable requires a stable name for column {index}.");
                 var useValue = useSchema || (hasRowNumber && index == 0);
                 if (useValue)
                     row[index] = reader.IsDBNull(index) ? DBNull.Value : reader.GetValue(index) ?? DBNull.Value;
                 else
-                    row[index] = IsSourceNull(reader, index) ? DBNull.Value : reader.GetString(index) ?? (object)DBNull.Value;
+                    row[index] = ReadText(reader, index) ?? (object)DBNull.Value;
             }
 
             table.Rows.Add(row);
@@ -121,9 +128,24 @@ internal static class DataReaderMaterializer
         {
             var values = new string?[reader.FieldCount];
             for (var index = 0; index < reader.FieldCount; index++)
-                values[index] = IsSourceNull(reader, index) ? null : reader.GetString(index);
+                values[index] = ReadText(reader, index);
             yield return values;
         }
+    }
+
+    private static string? ReadText(IDataReader reader, int ordinal)
+    {
+        if (IsSourceNull(reader, ordinal))
+            return null;
+        if (reader is not DbDataReader || reader.GetFieldType(ordinal) == typeof(string))
+            return reader.GetString(ordinal);
+
+        return reader.GetValue(ordinal) switch
+        {
+            null or DBNull => null,
+            byte[] bytes => Convert.ToBase64String(bytes),
+            object value => Convert.ToString(value, CultureInfo.InvariantCulture),
+        };
     }
 
     private static bool IsSourceNull(IDataReader reader, int ordinal)

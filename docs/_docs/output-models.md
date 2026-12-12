@@ -10,9 +10,9 @@ Choose the row shape and lifetime you need before choosing an optimization. Most
 | API | Contents | Streaming | Ownership |
 | --- | --- | --- | --- |
 | `ToDataReader` | Current row, typed/raw getters | Yes | Dispose the reader; it owns the input unless explicitly constructed otherwise |
-| `ToDbDataReader` | Standard ADO.NET adapter | Yes, including async reads | Dispose the adapter |
+| `ToDbDataReader` | Standard ADO.NET row reader | Yes, with provider-specific async behavior | Dispose the reader |
 | `To<T>` | Constructor-mapped or custom-mapped objects | Yes | See format-specific mapping and stream rules |
-| CSV `ToAsync<T>` | Async mapped objects | Yes | File closes; caller-provided stream remains open |
+| `ToAsync<T>` | Async mapped objects | Yes | Enumeration disposes the row reader and follows the source's input ownership |
 | `ToArrayString` | `string?[]` in current field order | Yes | Enumerator disposes reader and input |
 | `ToObjectArrays` | `object?[]`, parsed values | Yes | Enumerator disposes reader and input |
 | `ToDictionaries` | Read-only string-keyed parsed values | Yes | Enumerator disposes reader and input |
@@ -20,6 +20,38 @@ Choose the row shape and lifetime you need before choosing an optimization. Most
 | `ToDataTable` | Complete in-memory table | No | Reads/disposes input during the call |
 
 `ToDataTable` defaults to string columns, with an integer column for generated CSV row numbers. For CSV files and streams, pass `columnTypes: DataTableColumnTypes.Schema` to load configured types and parsed values. Undeclared columns are strings, nullable fields use their underlying CLR type, and null values are stored as `DBNull.Value`. Schema mode creates columns from the CSV header even when there are no data rows. See [stream lifetimes](../stream-lifetimes/) for lazy versus eager creation and early exits.
+
+## Shared outputs through IRowReader
+
+Use `IRowReader` when the caller can work with several formats through the same API. A configured reader opens a forward-only `DbDataReader` from a [ReaderSource](../input-sources/). The same row mapping and materialization extensions then work across formats.
+
+<!-- example: shared-row-reader -->
+```csharp
+using PocketCsvReader;
+using PocketCsvReader.Ndjson.Configuration;
+
+IRowReader reader = new NdjsonReaderBuilder().Build();
+var source = ReaderSource.Text("{\"name\":\"Ada\"}\n");
+foreach (var name in reader.MapRows(source, row => row.GetString(0)))
+    Console.WriteLine(name);
+```
+
+<!-- output: shared-row-reader -->
+```text
+Ada
+```
+
+| Reader families | Row reader | Typed mapping | Arrays, dictionaries, and dynamic | DataTable | Arrow from rows |
+| --- | --- | --- | --- | --- | --- |
+| CSV, fixed-width, JSON/JSONC, JSON tables, NDJSON, Markdown, Logfmt/LTSV, Common/Combined/W3C, CEF/LEEF | ADO.NET | `To<T>`, `ToAsync<T>`, `MapRows`, `MapRowsAsync` | Sync | Text columns, with the CSV row-number exception | Streams and batches |
+| EXIF metadata | ADO.NET | Same shared outputs | Sync | Text columns | Streams and batches |
+| Avro and Parquet | ADO.NET | Same shared outputs | Sync | Text columns | Streams and batches for supported row types |
+
+The shaped enumerables stream independently owned rows. A mapping callback receives the live row, so copy any values you need after advancing. The default `To<T>` and `ToAsync<T>` use a public constructor whose parameters match the number and order of fields. A callback can select or convert fields explicitly. String outputs format typed scalar values from ADO.NET providers using the invariant culture and represent byte arrays as base64. Flat-file string outputs retain their existing field text behavior.
+
+Async mapping and Arrow conversion use the underlying reader's `ReadAsync`. Avro and Parquet currently open their shared ADO.NET path synchronously. Use their native async Arrow outputs when you need asynchronous input opening. The shared table and Arrow stream outputs take a single input. Shared row sequences and Arrow batches follow the reader's input cardinality, and the Arrow adapter rejects changing layouts and unsupported column types.
+
+CSV's span-based mapping and Avro and Parquet's native Arrow APIs remain available. [Arrow integration JSON and ClickHouse columnar JSON](../columnar-json/) and [NetCDF CDL](../netcdf-cdl/) continue to offer their format-specific Arrow APIs.
 
 ## Parsed rows
 
