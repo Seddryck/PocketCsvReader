@@ -7,7 +7,15 @@ See [Input sources](../input-sources/) for supported inputs, source binding, and
 
 Opening, buffering, enumeration, and disposal are different events. Keep supplied input alive until the owning reader or enumerator finishes, and dispose it on early exit. Filename overloads stream input too.
 
-## Ownership table
+## Ownership with ReaderSource
+
+The source determines who owns the input. This rule applies whether you open a row reader, enumerate mapped rows or Arrow batches, or materialize a table. Files and factory-created streams belong to the reader. A caller-supplied stream or text reader stays open by default. Use `leaveOpen: false` to transfer ownership when the reader acquires it.
+
+The output determines who disposes the row reader and when. Dispose a returned row reader or Arrow stream yourself. Row and batch enumerators dispose their reader when enumeration ends or the enumerator is disposed. `ToDataTable` disposes its reader during the call.
+
+## Legacy overload defaults
+
+These examples describe existing overloads that take paths, streams, or factory sequences directly.
 
 | API/path | Creation and reading | Supplied stream after completion/disposal |
 | --- | --- | --- |
@@ -20,7 +28,7 @@ Opening, buffering, enumeration, and disposal are different events. Keep supplie
 | `ToDataTable` | Entire table read during the call | Closed during the call |
 | CSV batch data reader | First input opened during construction | Inputs closed as batch advances/disposes |
 | CSV batch with asynchronous factories | First input opened on the first asynchronous read | Returned streams closed on advancement, failure, cancellation during a read, or disposal |
-| Arrow batches | Reader owned by batch enumeration | Follow underlying data-reader ownership; supplied input closes |
+| Arrow batches | Reader owned by batch enumeration | Follows the underlying data-reader overload |
 
 Explicit reader constructors that expose `leaveOpen` allow a different ownership choice. Check the actual overload; a general claim that all stream overloads leave input open is incorrect. An enumerator that is abandoned without disposal cannot reliably release its reader.
 

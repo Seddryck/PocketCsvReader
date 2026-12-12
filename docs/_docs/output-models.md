@@ -7,19 +7,19 @@ Choose the row shape and lifetime you need before choosing an optimization. Most
 
 ## Compare outputs
 
-| API | Contents | Streaming | Ownership |
+| API | Contents | Streaming | Who disposes the row reader |
 | --- | --- | --- | --- |
-| `ToDataReader` | Current row, typed/raw getters | Yes | Dispose the returned reader. Input ownership follows the source or overload. |
-| `ToDbDataReader` | Standard ADO.NET row reader | Yes, with provider-specific async behavior | Dispose the returned reader. Input ownership follows the source or overload. |
-| `To<T>` | Constructor-mapped or custom-mapped objects | Yes | See format-specific mapping and stream rules |
-| `ToAsync<T>` | Async mapped objects | Yes | Enumeration disposes the row reader and follows the source's input ownership |
-| `ToArrayString` | `string?[]` in current field order | Yes | Enumerator disposes reader and input |
-| `ToObjectArrays` | `object?[]`, parsed values | Yes | Enumerator disposes reader and input |
-| `ToDictionaries` | Read-only string-keyed parsed values | Yes | Enumerator disposes reader and input |
-| `ToDynamic` | `ExpandoObject` with parsed members | Yes | Enumerator disposes reader and input |
-| `ToDataTable` | Complete in-memory table | No | Reads/disposes input during the call |
+| `ToDataReader` | Current row, typed/raw getters | Yes | The caller disposes the returned reader. |
+| `ToDbDataReader` | Standard ADO.NET row reader | Yes, with provider-specific async behavior | The caller disposes the returned reader. |
+| `To<T>` | Constructor-mapped or custom-mapped objects | Yes | The enumerator disposes it when enumeration ends or the enumerator is disposed. |
+| `ToAsync<T>` | Async mapped objects | Yes | The async enumerator disposes it when enumeration ends or the enumerator is disposed. |
+| `ToArrayString` | `string?[]` in current field order | Yes | The enumerator disposes it when enumeration ends or the enumerator is disposed. |
+| `ToObjectArrays` | `object?[]`, parsed values | Yes | The enumerator disposes it when enumeration ends or the enumerator is disposed. |
+| `ToDictionaries` | Read-only string-keyed parsed values | Yes | The enumerator disposes it when enumeration ends or the enumerator is disposed. |
+| `ToDynamic` | `ExpandoObject` with parsed members | Yes | The enumerator disposes it when enumeration ends or the enumerator is disposed. |
+| `ToDataTable` | Complete in-memory table | No | The method disposes it before returning the table. |
 
-For matching input overloads, `ToDataReader` and `ToDbDataReader` use the same input ownership rule. Disposing an ADO.NET adapter also disposes the underlying row reader. With `ReaderSource`, files and factory-created inputs belong to the reader. A caller-supplied stream or text reader stays open by default, or closes with the reader when you set `leaveOpen: false`. See [input sources](../input-sources/) and [stream lifetimes](../stream-lifetimes/).
+The output determines when the row reader is disposed. Input ownership follows the overload or source. With `ReaderSource`, the same rules apply to every output above and to Arrow outputs. The reader owns files and factory-created streams. A caller-supplied stream or text reader stays open by default. Use `leaveOpen: false` to transfer ownership when the reader acquires it. Disposing an ADO.NET adapter also disposes its underlying row reader. See [stream lifetimes](../stream-lifetimes/) for legacy overload defaults.
 
 `ToDataTable` defaults to string columns, with an integer column for generated CSV row numbers. For CSV files and streams, pass `columnTypes: DataTableColumnTypes.Schema` to load configured types and parsed values. Undeclared columns are strings, nullable fields use their underlying CLR type, and null values are stored as `DBNull.Value`. Schema mode creates columns from the CSV header even when there are no data rows. See [stream lifetimes](../stream-lifetimes/) for lazy versus eager creation and early exits.
 
