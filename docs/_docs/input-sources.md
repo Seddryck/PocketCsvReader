@@ -43,6 +43,7 @@ Use a [file query](../file-partitions/) when you want to filter or enumerate fil
 | Local file or ordered paths | `ReaderSource.File(path)`, `ReaderSource.Files(paths)` |
 | Literal text or an open text reader | `ReaderSource.Text(contents)`, `ReaderSource.From(textReader)` |
 | In-memory bytes or an open byte stream | `ReaderSource.From(bytes)`, `ReaderSource.From(stream)` |
+| HTTP or HTTPS URL | `ReaderSource.From(From.Http(uri, client))` |
 | Deferred stream | `ReaderSource.From(open)` for a synchronous or cancellation-aware asynchronous factory |
 | Multiple inputs | `ReaderSource.From(streams)`, `ReaderSource.From(openers)`, or `ReaderSource.From(sources)` |
 | Files matched in a directory | `ReaderSource.From(From.Glob(root, pattern))` |
@@ -59,17 +60,20 @@ var glob = ReaderSource.From(From.Glob("./incoming", "**/*.ndjson"));
 var archive = ReaderSource.From(From.Archive("events.tar.gz", "**/*.ndjson"));
 ```
 
-An asynchronous opener can use a caller-owned client. The reader passes the active read's cancellation token to the opener.
+Use `From.Http` to open a remote file on the first asynchronous read.
 
 ```csharp
-using var http = new HttpClient();
-var source = ReaderSource.From(async token =>
-    await http.GetStreamAsync("https://example.com/events.ndjson", token));
+using PocketCsvReader;
 
-await using var rows = new NdjsonReaderBuilder().Build().ToDataReader(source);
+var uri = new Uri("https://example.com/data.csv");
+var source = ReaderSource.From(From.Http(uri));
+
+await using var rows = new CsvReader().ToDataReader(source);
 while (await rows.ReadAsync())
-    Console.WriteLine(rows["id"]);
+    Console.WriteLine(rows.GetString(0));
 ```
+
+The helper uses a shared HTTP client by default. Pass a caller-owned `HttpClient` to configure authentication or custom handlers. The reader forwards the read's cancellation token and disposes the response stream.
 
 ## Migrate legacy overloads before 3.0
 
