@@ -43,31 +43,37 @@ public abstract partial class FlatFileReader<TProfile, TDataReader> : ReaderWith
     }
 
     /// <summary>Opens a flat file as a standard <see cref="DbDataReader"/>.</summary>
+    [Obsolete(LegacyReaderOverloads.File)]
     public DbDataReader ToDbDataReader(string filename)
         => Adapt(ToDataReader(filename));
 
     /// <summary>Reads a flat-file stream as a standard <see cref="DbDataReader"/>.</summary>
+    [Obsolete(LegacyReaderOverloads.OwnedStream)]
     public DbDataReader ToDbDataReader(Stream stream)
         => Adapt(ToDataReader(stream));
 
+    [Obsolete(LegacyReaderOverloads.File)]
     public DataTable ToDataTable(string filename)
     {
         using var reader = ToDataReader(filename);
         return DataReaderMaterializer.ToDataTable(reader);
     }
 
+    [Obsolete(LegacyReaderOverloads.OwnedStream)]
     public DataTable ToDataTable(Stream stream)
     {
         using var reader = ToDataReader(stream);
         return DataReaderMaterializer.ToDataTable(reader);
     }
 
+    [Obsolete(LegacyReaderOverloads.File)]
     public IEnumerable<string?[]> ToArrayString(string filename)
     {
         CheckFileExists(filename);
         return MaterializeStringArrays(() => ToDataReader(filename));
     }
 
+    [Obsolete(LegacyReaderOverloads.OwnedStream)]
     public IEnumerable<string?[]> ToArrayString(Stream stream)
     {
         ArgumentNullException.ThrowIfNull(stream);
@@ -79,6 +85,7 @@ public abstract partial class FlatFileReader<TProfile, TDataReader> : ReaderWith
     /// database nulls become null. Duplicate names (compared ordinally) throw
     /// DuplicateNameException before yielding the row. Enumeration owns and disposes
     /// the underlying IDataReader, including its input stream.</remarks>
+    [Obsolete(LegacyReaderOverloads.File)]
     public IEnumerable<dynamic> ToDynamic(string filename)
     {
         CheckFileExists(filename);
@@ -86,6 +93,7 @@ public abstract partial class FlatFileReader<TProfile, TDataReader> : ReaderWith
     }
 
     /// <inheritdoc cref="ToDynamic(string)"/>
+    [Obsolete(LegacyReaderOverloads.OwnedStream)]
     public IEnumerable<dynamic> ToDynamic(Stream stream)
     {
         ArgumentNullException.ThrowIfNull(stream);
@@ -102,6 +110,7 @@ public abstract partial class FlatFileReader<TProfile, TDataReader> : ReaderWith
     /// <summary>Lazily reads independently owned dictionaries keyed by the reader's field names.</summary>
     /// <remarks>Values use the configured parsers; database nulls become null. Duplicate names
     /// (compared ordinally) throw InvalidDataException. Enumeration owns and disposes the reader.</remarks>
+    [Obsolete(LegacyReaderOverloads.File)]
     public IEnumerable<IReadOnlyDictionary<string, object?>> ToDictionaries(string filename)
     {
         CheckFileExists(filename);
@@ -109,6 +118,7 @@ public abstract partial class FlatFileReader<TProfile, TDataReader> : ReaderWith
     }
 
     /// <inheritdoc cref="ToDictionaries(string)"/>
+    [Obsolete(LegacyReaderOverloads.OwnedStream)]
     public IEnumerable<IReadOnlyDictionary<string, object?>> ToDictionaries(Stream stream)
     {
         ArgumentNullException.ThrowIfNull(stream);
@@ -126,6 +136,7 @@ public abstract partial class FlatFileReader<TProfile, TDataReader> : ReaderWith
     /// <remarks>Values use the configured schema and runtime parsers; untyped fields remain strings.
     /// Database nulls become null. Record-width and error handling follow the underlying reader.
     /// Enumeration owns and disposes the reader, including its input stream.</remarks>
+    [Obsolete(LegacyReaderOverloads.File)]
     public IEnumerable<object?[]> ToObjectArrays(string filename)
     {
         CheckFileExists(filename);
@@ -133,6 +144,7 @@ public abstract partial class FlatFileReader<TProfile, TDataReader> : ReaderWith
     }
 
     /// <inheritdoc cref="ToObjectArrays(string)"/>
+    [Obsolete(LegacyReaderOverloads.OwnedStream)]
     public IEnumerable<object?[]> ToObjectArrays(Stream stream)
     {
         ArgumentNullException.ThrowIfNull(stream);

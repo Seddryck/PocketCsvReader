@@ -11,6 +11,7 @@ public sealed partial class ParquetReader
     /// Opens a file. When supplied, column names are matched exactly and determine the output order.
     /// Use dot-separated paths such as <c>Address.Zip</c> for scalar fields inside structs.
     /// </summary>
+    [Obsolete(LegacyReaderOverloads.File)]
     public ParquetDataReader ToDataReader(string filename, IReadOnlyList<string>? columns = null)
         => new(new ParquetFileReader(filename), columns);
 
@@ -19,7 +20,11 @@ public sealed partial class ParquetReader
     /// When supplied, column names are matched exactly and determine the output order.
     /// Use dot-separated paths such as <c>Address.Zip</c> for scalar fields inside structs.
     /// </summary>
+    [Obsolete(LegacyReaderOverloads.StreamWithPolicy)]
     public ParquetDataReader ToDataReader(Stream stream, IReadOnlyList<string>? columns = null, bool leaveOpen = false)
+        => OpenDataReader(stream, columns, leaveOpen);
+
+    private ParquetDataReader OpenDataReader(Stream stream, IReadOnlyList<string>? columns, bool leaveOpen = false)
     {
         ValidateStream(stream);
         return new ParquetDataReader(new ParquetFileReader(stream, leaveOpen), columns);

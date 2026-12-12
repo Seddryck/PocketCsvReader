@@ -19,7 +19,7 @@ Choose the row shape and lifetime you need before choosing an optimization. Most
 | `ToDynamic` | `ExpandoObject` with parsed members | Yes | The enumerator disposes it when enumeration ends or the enumerator is disposed. |
 | `ToDataTable` | Complete in-memory table | No | The method disposes it before returning the table. |
 
-The output determines when the row reader is disposed. Input ownership follows the overload or source. With `ReaderSource`, the same rules apply to every output above and to Arrow outputs. The reader owns files and factory-created streams. A caller-supplied stream or text reader stays open by default. Use `leaveOpen: false` to transfer ownership when the reader acquires it. Disposing an ADO.NET adapter also disposes its underlying row reader. See [stream lifetimes](../stream-lifetimes/) for legacy overload defaults.
+The output determines when the row reader is disposed. Input ownership follows the overload or source. With `ReaderSource`, the same rules apply to every output above and to Arrow outputs. The reader owns files and factory-created streams. A caller-supplied stream or text reader stays open by default. Use `leaveOpen: false` to transfer ownership when the reader acquires it. Disposing an ADO.NET adapter also disposes its underlying row reader. See [stream lifetimes](../stream-lifetimes/) for legacy overload defaults and [migrate before 3.0](../input-sources/#migrate-legacy-overloads-before-30) for equivalent `ReaderSource` calls.
 
 `ToDataTable` defaults to string columns, with an integer column for generated CSV row numbers. For CSV files and streams, pass `columnTypes: DataTableColumnTypes.Schema` to load configured types and parsed values. Undeclared columns are strings, nullable fields use their underlying CLR type, and null values are stored as `DBNull.Value`. Schema mode creates columns from the CSV header even when there are no data rows. See [stream lifetimes](../stream-lifetimes/) for lazy versus eager creation and early exits.
 
@@ -60,6 +60,7 @@ CSV's span-based mapping and Avro and Parquet's native Arrow APIs remain availab
 <!-- example: parsed-rows -->
 ```csharp
 using System.Text;
+using PocketCsvReader;
 using PocketCsvReader.Configuration;
 
 var csv = new CsvReaderBuilder()
@@ -67,7 +68,7 @@ var csv = new CsvReaderBuilder()
     .WithSchema(s => s.Named().WithField<int>("Id").WithField<string>("Name"))
     .Build();
 using var stream = new MemoryStream(Encoding.UTF8.GetBytes("Id,Name\n1,Ada\n"));
-foreach (var row in csv.ToDictionaries(stream))
+foreach (var row in csv.ToDictionaries(ReaderSource.From(stream, leaveOpen: true)))
     Console.WriteLine($"{row["Id"].GetType().Name}: {row["Name"]}");
 ```
 

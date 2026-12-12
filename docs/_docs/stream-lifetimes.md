@@ -15,7 +15,7 @@ The output determines who disposes the row reader and when. Dispose a returned r
 
 ## Legacy overload defaults
 
-These examples describe existing overloads that take paths, streams, or factory sequences directly.
+These examples describe 2.x overloads that take paths, streams, or factory sequences directly. PocketCsvReader 3.0 will remove the superseded overloads. Use the [migration guide](../input-sources/#migrate-legacy-overloads-before-30) to preserve ownership when switching to `ReaderSource`.
 
 | API/path | Creation and reading | Supplied stream after completion/disposal |
 | --- | --- | --- |
