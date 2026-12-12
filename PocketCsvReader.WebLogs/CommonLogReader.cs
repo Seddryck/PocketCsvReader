@@ -24,6 +24,11 @@ public sealed class CommonLogReader : WebLogReader
     public IEnumerable<CommonLog> ToCommonLog(Stream stream)
         => To<CommonLog>(stream, MapCommonLog);
 
+    public IEnumerable<CommonLog> ToCommonLog(ReaderSource source)
+        => To<CommonLog>(source, MapCommonLog);
+
+    public IEnumerable<CommonLog> ToCommonLog() => ToCommonLog(BoundSource);
+
     private static CommonLog MapCommonLog(WebLogDataReader reader)
         => new(
             reader.GetFieldValue<string?>(0),

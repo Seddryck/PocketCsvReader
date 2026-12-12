@@ -13,7 +13,7 @@ internal sealed class SecurityLogRecordSource : IRecordSource<SecurityLogProfile
     PositionTracker? IPositionSource.Tracker => _reportPosition ? _position : null;
     public RecordPosition? CurrentPosition => _reportPosition ? _position.CurrentPosition : null;
 
-    public SecurityLogRecordSource(StreamReader reader, SecurityLogProfile profile)
+    public SecurityLogRecordSource(TextReader reader, SecurityLogProfile profile)
     {
         Profile = profile;
         var position = PositionTracker.ForTextReader(reader, profile.TrackPosition);

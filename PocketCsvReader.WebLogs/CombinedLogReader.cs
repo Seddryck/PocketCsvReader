@@ -20,6 +20,11 @@ public sealed class CombinedLogReader : WebLogReader
     public IEnumerable<CombinedLog> ToCombinedLog(Stream stream)
         => To<CombinedLog>(stream, MapCombinedLog);
 
+    public IEnumerable<CombinedLog> ToCombinedLog(ReaderSource source)
+        => To<CombinedLog>(source, MapCombinedLog);
+
+    public IEnumerable<CombinedLog> ToCombinedLog() => ToCombinedLog(BoundSource);
+
     private static CombinedLog MapCombinedLog(WebLogDataReader reader)
         => new(
             reader.GetFieldValue<string?>(0),

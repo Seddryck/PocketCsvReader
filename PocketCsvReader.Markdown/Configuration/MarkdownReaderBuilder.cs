@@ -32,6 +32,9 @@ public sealed class MarkdownReaderBuilder : ReaderBuilder<MarkdownReaderBuilder>
         return this;
     }
 
+    public SourceBoundReaderBuilder<MarkdownReader> From(ReaderSource source)
+        => BindSource(Build, source);
+
     public MarkdownReader Build()
         => new(new MarkdownProfile(_skipTables, _textMarker,
             BuildSchema(), BuildResource(), BuildParsers(), BuildParserOptimizations())

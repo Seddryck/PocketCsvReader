@@ -3,6 +3,8 @@ title: JSON and JSONC
 tags: [formats]
 ---
 
+See [Input sources](../input-sources/) for supported inputs, source binding, and ownership.
+
 For column-oriented ClickHouse exports or Apache Arrow JSON fixtures, see [Columnar JSON](../columnar-json/).
 
 ## Complete JSON example

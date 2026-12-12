@@ -168,6 +168,9 @@ public class CsvReaderBuilder : ReaderBuilder<CsvReaderBuilder>
         return new(this, new HivePartitionSource(Path.GetFullPath(root), searchPattern), open);
     }
 
+    public SourceBoundReaderBuilder<CsvReader> From(ReaderSource source)
+        => BindSource(Build, source);
+
     public CsvReader Build()
     {
         var dialect = _dialect ?? _dialectBuilder.Build();

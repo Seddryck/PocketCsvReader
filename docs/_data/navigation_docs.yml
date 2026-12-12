@@ -3,6 +3,7 @@
   - why-pocketcsvreader
   - installation
   - basic-usage
+  - input-sources
 - title: Format guides
   docs:
   - csv-dialect-descriptor

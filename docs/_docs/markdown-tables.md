@@ -3,6 +3,8 @@ title: Markdown tables
 tags: [quick-start, markdown]
 ---
 
+See [Input sources](../input-sources/) for supported inputs, source binding, and ownership.
+
 Install `PocketCsvReader.Markdown` to read one standalone [GitHub Flavored Markdown pipe table](https://github.github.com/gfm/#tables-extension) per reader.
 
 ```sh

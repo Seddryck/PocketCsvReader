@@ -24,6 +24,14 @@ public sealed class W3cExtendedLogReader : WebLogReader
         return reader.ReadDeclaredSchema();
     }
 
+    public SchemaResult ReadSchema(ReaderSource source)
+    {
+        using var reader = (WebLogDataReader)OpenSource(source, useAsync: false, default).GetAwaiter().GetResult();
+        return reader.ReadDeclaredSchema();
+    }
+
+    public SchemaResult ReadSchema() => ReadSchema(BoundSource);
+
     private static WebLogProfile EnsureFormat(WebLogProfile profile)
     {
         ArgumentNullException.ThrowIfNull(profile);

@@ -18,11 +18,25 @@ public abstract class SecurityLogReader : FlatFileReader<SecurityLogProfile, Sec
     protected override SecurityLogDataReader CreateDataReader(Stream stream)
         => new(stream, Profile);
 
+    protected override bool SupportsDecodedInput => true;
+
+    protected override SecurityLogDataReader CreateDataReader(TextReader reader, bool leaveOpen)
+        => new(reader, Profile, leaveOpen);
+
     public IEnumerable<T> To<T>(string filename, Func<SecurityLogDataReader, T>? mapper = null)
         => ReadObjects(OpenRead(filename), mapper);
 
     public IEnumerable<T> To<T>(Stream stream, Func<SecurityLogDataReader, T>? mapper = null)
         => ReadObjects(stream, mapper);
+
+    public IEnumerable<T> To<T>(ReaderSource source, Func<SecurityLogDataReader, T>? mapper = null)
+    {
+        ConstructorInfo? constructor = null;
+        return MapSourceRows(source, mapper ??
+            (record => InvokeConstructor<T>(constructor ??= ResolveConstructor<T>(record.FieldCount), record)));
+    }
+
+    public IEnumerable<T> To<T>(Func<SecurityLogDataReader, T>? mapper = null) => To(BoundSource, mapper);
 
     private IEnumerable<T> ReadObjects<T>(Stream stream, Func<SecurityLogDataReader, T>? mapper)
     {

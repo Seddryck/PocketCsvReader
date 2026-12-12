@@ -6,7 +6,7 @@ using System.Runtime.CompilerServices;
 namespace PocketCsvReader.Avro;
 
 /// <summary>Opens Avro Object Container Files as Arrow batches or flat ADO.NET rows.</summary>
-public sealed class AvroReader : IArrowStreamSource
+public sealed partial class AvroReader : IArrowStreamSource
 {
     private const int DefaultBatchSize = 65_536;
     private const int DataReaderBatchSize = 8_192;

@@ -95,6 +95,9 @@ public class NdjsonReaderBuilder : ReaderBuilder<NdjsonReaderBuilder>
         return this;
     }
 
+    public SourceBoundReaderBuilder<NdjsonReader> From(ReaderSource source)
+        => BindSource(Build, source);
+
     public NdjsonReader Build()
         => new(new NdjsonProfile(
             _dialectBuilder?.Build() ?? new NdjsonDialectDescriptor(LineTerminator: _inferredSchema is null ? "\r\n" : "\n"),

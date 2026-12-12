@@ -17,6 +17,10 @@ public abstract class LabeledDataReader<TProfile> : BaseDataReader<TProfile>
         : base(stream, profile, stringMapper)
     { }
 
+    protected LabeledDataReader(TextReader reader, TProfile profile, StringMapper stringMapper, bool leaveOpen)
+        : base(reader, profile, stringMapper, leaveOpen)
+    { }
+
     protected virtual bool HasStableLabelShape => false;
 
     public override int FieldCount =>

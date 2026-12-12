@@ -3,6 +3,8 @@ title: CSV and TSV
 tags: [formats]
 ---
 
+See [Input sources](../input-sources/) for supported inputs, source binding, and ownership.
+
 <span id="casesensitiveheader"></span>
 <span id="commentchar"></span>
 <span id="commentrows"></span>

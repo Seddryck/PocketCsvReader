@@ -16,6 +16,16 @@ public sealed class SecurityLogDataReader : BaseDataReader<SecurityLogProfile>
             Fields = [.. SecurityLogParser.HeaderNames(profile.Format), .. profile.Attributes];
     }
 
+    internal SecurityLogDataReader(TextReader reader, SecurityLogProfile profile, bool leaveOpen)
+        : base(reader, profile, new StringMapper(profile.ParserOptimizations.PoolString), leaveOpen)
+    {
+        if (profile.Attributes is not null)
+            Fields = [.. SecurityLogParser.HeaderNames(profile.Format), .. profile.Attributes];
+    }
+
+    protected override IRecordSource<SecurityLogProfile> CreateTextRecordSource(TextReader reader, SecurityLogProfile profile)
+        => new SecurityLogRecordSource(reader, profile);
+
     protected override IRecordSource<SecurityLogProfile> CreateRecordSource(StreamReader reader, SecurityLogProfile profile)
         => new SecurityLogRecordSource(reader, profile);
 

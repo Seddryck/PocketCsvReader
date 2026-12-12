@@ -31,6 +31,10 @@ public sealed class DbDataReaderAdapter : DbDataReader
     /// <value>The current CSV batch row's original input, or null.</value>
     public CsvRowSource? CurrentSource => _bufferedRecord || IsClosed ? null : (_reader as CsvBatchDataReader)?.CurrentSource;
 
+    /// <summary>Identifies the current input when the underlying reader exposes source metadata.</summary>
+    /// <value>Metadata for the current input, or null.</value>
+    public ReaderSourceInfo? CurrentInput => _bufferedRecord || IsClosed ? null : (_reader as IReaderSourceInfo)?.CurrentInput;
+
     public RecordPosition? CurrentPosition => _bufferedRecord || IsClosed ? null : _reader.CurrentPosition;
 
     public override int Depth => _reader.Depth;

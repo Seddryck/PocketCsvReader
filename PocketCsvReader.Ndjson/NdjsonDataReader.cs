@@ -11,6 +11,13 @@ public class NdjsonDataReader : LabeledDataReader<NdjsonProfile>
         : base(stream, profile, StringMapper.ForLabeledValues(profile.ParserOptimizations))
     { }
 
+    internal NdjsonDataReader(TextReader reader, NdjsonProfile profile, bool leaveOpen)
+        : base(reader, profile, StringMapper.ForLabeledValues(profile.ParserOptimizations), leaveOpen)
+    { }
+
+    protected override IRecordSource<NdjsonProfile> CreateTextRecordSource(TextReader reader, NdjsonProfile profile)
+        => new NdjsonRecordSource(reader, profile);
+
     protected override IRecordSource<NdjsonProfile> CreateRecordSource(StreamReader reader, NdjsonProfile profile)
         => new NdjsonRecordSource(reader, profile);
 

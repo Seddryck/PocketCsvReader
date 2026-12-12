@@ -2,20 +2,33 @@ using System.Data;
 
 namespace PocketCsvReader;
 
-internal sealed class FlatFileBatchDataReader(
-    Func<CancellationToken, ValueTask<IAsyncDataReader?>> openNext,
-    RecordWindow? window,
-    bool requiresAsync,
-    Action? disposeDiscovery = null) : IAsyncDataReader, IFieldValueReader
+internal sealed class FlatFileBatchDataReader : IAsyncDataReader, IFieldValueReader, IReaderSourceInfo
 {
+    private readonly RecordWindow? _window;
+    private readonly bool _requiresAsync;
+    private readonly Action? _rejectSyncRead;
     private IAsyncDataReader? _current;
-    private Func<CancellationToken, ValueTask<IAsyncDataReader?>>? _openNext = openNext;
-    private Action? _disposeDiscovery = disposeDiscovery;
+    private Func<bool, CancellationToken, ValueTask<Input?>>? _openNext;
+    private Action? _disposeDiscovery;
+
+    internal FlatFileBatchDataReader(Func<CancellationToken, ValueTask<IAsyncDataReader?>> openNext,
+        RecordWindow? window, bool requiresAsync, Action? disposeDiscovery = null)
+        : this(async (_, token) => await openNext(token).ConfigureAwait(false) is { } rows
+            ? new Input(rows, null) : null, window, disposeDiscovery)
+        => _requiresAsync = requiresAsync;
+
+    internal FlatFileBatchDataReader(Func<bool, CancellationToken, ValueTask<Input?>> openNext,
+        RecordWindow? window, Action? disposeDiscovery, Action? rejectSyncRead = null)
+        => (_openNext, _window, _disposeDiscovery, _rejectSyncRead) = (openNext, window, disposeDiscovery, rejectSyncRead);
+
+    internal sealed record Input(IAsyncDataReader Rows, ReaderSourceInfo? Source);
+    public ReaderSourceInfo? CurrentInput { get; private set; }
     private int _readInProgress;
 
     public bool Read()
     {
-        if (requiresAsync)
+        _rejectSyncRead?.Invoke();
+        if (_requiresAsync)
             throw new NotSupportedException("This directory source requires ReadAsync.");
         return ReadCoreAsync(useAsync: false, CancellationToken.None).GetAwaiter().GetResult();
     }
@@ -31,10 +44,16 @@ internal sealed class FlatFileBatchDataReader(
         try
         {
             token.ThrowIfCancellationRequested();
-            while (_openNext is { } next && window?.IsComplete != true)
+            while (_openNext is { } next && _window?.IsComplete != true)
             {
-                _current ??= await next(token).ConfigureAwait(false);
-                if (_current is null || IsClosed)
+                if (_current is null)
+                {
+                    if (await next(useAsync, token).ConfigureAwait(false) is not { } input)
+                        break;
+                    _current = input.Rows;
+                    CurrentInput = input.Source;
+                }
+                if (IsClosed)
                     break;
 
                 if (useAsync ? await _current.ReadAsync(token).ConfigureAwait(false) : _current.Read())
@@ -68,6 +87,7 @@ internal sealed class FlatFileBatchDataReader(
     {
         var current = _current;
         _current = null;
+        CurrentInput = null;
         if (current is null)
             return;
 
@@ -106,7 +126,7 @@ internal sealed class FlatFileBatchDataReader(
         return CompleteAsync(useAsync: true);
     }
 
-    private IAsyncDataReader Current => _current ?? throw new InvalidOperationException("No current record is available.");
+    internal IAsyncDataReader Current => _current ?? throw new InvalidOperationException("No current record is available.");
 
     public RecordPosition? CurrentPosition => _current?.CurrentPosition;
     public bool IsClosed { get; private set; }

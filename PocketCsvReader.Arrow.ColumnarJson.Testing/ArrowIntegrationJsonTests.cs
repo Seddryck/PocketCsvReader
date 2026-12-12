@@ -36,6 +36,15 @@ public class ArrowIntegrationJsonTests
         """;
 
     [Test]
+    public async Task ReaderSourceTests_DecodedFixtureExposesTheSameArrowSchema()
+    {
+        using var stream = await new ArrowIntegrationJsonReader().ToArrowStreamAsync(ReaderSource.Text(Fixture));
+        using var batch = (await stream.ReadNextRecordBatchAsync())!;
+        Assert.That(batch.Length, Is.EqualTo(2));
+        Assert.That(batch.Schema.FieldsList[0].Name, Is.EqualTo("id"));
+    }
+
+    [Test]
     public async Task PreservesSchemaAndBatchBoundariesOnAsyncOnlyInput()
     {
         using var input = new AsyncOnlyInput(Fixture, 11);

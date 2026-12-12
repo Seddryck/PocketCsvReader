@@ -3,6 +3,8 @@ title: Read multiple files and number rows
 tags: [usage]
 ---
 
+See [Input sources](../input-sources/) for supported inputs, source binding, and ownership.
+
 CSV can expose several inputs as one forward-only `CsvBatchDataReader`. Supply filenames, already-open streams, or functions that open streams. Stream factories avoid opening every file up front.
 
 ## Example with stream factories

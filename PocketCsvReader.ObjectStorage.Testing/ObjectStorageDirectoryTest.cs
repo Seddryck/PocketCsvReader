@@ -14,6 +14,34 @@ namespace PocketCsvReader.ObjectStorage.Testing;
 [TestFixture]
 public class ObjectStorageDirectoryTest
 {
+    [Test]
+    public async Task ReaderSourceTests_S3OpensOnAsyncReadAndIdentifiesTheObject()
+    {
+        using var cancellation = new CancellationTokenSource();
+        var token = cancellation.Token;
+        const string prefix = "orders/";
+        const string path = prefix + "data.csv";
+        var client = new Mock<IAmazonS3>(MockBehavior.Strict);
+        using var input = new MemoryStream(Encoding.UTF8.GetBytes("Id\n42\n"));
+        client.Setup(c => c.ListObjectsV2Async(
+                It.Is<ListObjectsV2Request>(r => Matches(r, prefix, null)), token))
+            .ReturnsAsync(new ListObjectsV2Response { S3Objects = [new() { Key = path }] });
+        client.Setup(c => c.GetObjectAsync("analytics", path, token))
+            .ReturnsAsync(new GetObjectResponse { ResponseStream = input });
+
+        var source = ObjectStorageSource.Directory(client.Object, "analytics", prefix, "*.csv");
+        var bound = CreateBuilder().From(source).Build();
+        await using var rows = bound.ToDataReader();
+        client.VerifyNoOtherCalls();
+
+        Assert.That(await rows.ReadAsync(token), Is.True);
+        Assert.That(rows["Id"], Is.EqualTo("42"));
+        Assert.That(rows.CurrentInput!.Path, Is.EqualTo(path));
+        Assert.That(await rows.ReadAsync(token), Is.False);
+        Assert.That(input.CanRead, Is.False);
+        client.VerifyAll();
+    }
+
     [TestCase(false, false)]
     [TestCase(true, false)]
     [TestCase(false, true)]

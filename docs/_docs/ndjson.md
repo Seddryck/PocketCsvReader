@@ -3,6 +3,8 @@ title: NDJSON
 tags: [formats]
 ---
 
+See [Input sources](../input-sources/) for supported inputs, source binding, and ownership.
+
 ## Complete NDJSON example
 
 Input consists of one JSON object per LF-terminated record. Install `PocketCsvReader.Ndjson`.

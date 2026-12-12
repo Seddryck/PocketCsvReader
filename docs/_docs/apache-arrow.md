@@ -3,6 +3,8 @@ title: Apache Arrow record batches
 tags: [analytics, arrow]
 ---
 
+See [Input sources](../input-sources/) for supported inputs, source binding, and ownership.
+
 Install the optional Arrow adapter when records need to flow into a columnar analytics pipeline. The core package does not depend on Apache Arrow.
 
 To read a [Columnar JSON](../columnar-json/) document or a [NetCDF CDL](../netcdf-cdl/) dataset directly into Arrow batches, install the extension for that input format.

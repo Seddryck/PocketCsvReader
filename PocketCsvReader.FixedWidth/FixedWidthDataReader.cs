@@ -18,6 +18,15 @@ public sealed class FixedWidthDataReader : BaseDataReader<FixedWidthProfile>
         Fields = profile.Descriptor.Fields.Select(field => field.Name).ToArray();
     }
 
+    internal FixedWidthDataReader(TextReader reader, FixedWidthProfile profile, bool leaveOpen)
+        : base(reader, profile, new StringMapper(profile.ParserOptimizations.PoolString), leaveOpen)
+    {
+        Fields = profile.Descriptor.Fields.Select(field => field.Name).ToArray();
+    }
+
+    protected override IRecordSource<FixedWidthProfile> CreateTextRecordSource(TextReader reader, FixedWidthProfile profile)
+        => new FixedWidthRecordParser(reader, profile);
+
     protected override IRecordSource<FixedWidthProfile> CreateRecordSource(StreamReader reader, FixedWidthProfile profile)
         => new FixedWidthRecordParser(reader, profile);
 

@@ -24,10 +24,16 @@ public abstract class SecurityLogReaderBuilder<TBuilder> : ReaderBuilder<TBuilde
 
 public sealed class CefReaderBuilder : SecurityLogReaderBuilder<CefReaderBuilder>
 {
+    public SourceBoundReaderBuilder<CefReader> From(ReaderSource source)
+        => BindSource(Build, source);
+
     public CefReader Build() => new(BuildProfile(SecurityLogFormat.Cef));
 }
 
 public sealed class LeefReaderBuilder : SecurityLogReaderBuilder<LeefReaderBuilder>
 {
+    public SourceBoundReaderBuilder<LeefReader> From(ReaderSource source)
+        => BindSource(Build, source);
+
     public LeefReader Build() => new(BuildProfile(SecurityLogFormat.Leef));
 }

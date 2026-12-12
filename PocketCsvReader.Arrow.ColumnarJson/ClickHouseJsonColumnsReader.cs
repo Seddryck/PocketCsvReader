@@ -1,5 +1,6 @@
 using Apache.Arrow;
 using Apache.Arrow.Ipc;
+using PocketCsvReader.Json;
 
 namespace PocketCsvReader.Arrow.ColumnarJson;
 
@@ -8,7 +9,7 @@ namespace PocketCsvReader.Arrow.ColumnarJson;
 /// File streams are owned by the returned Arrow stream. A supplied stream is left open
 /// by default. The caller owns each returned batch.
 /// </remarks>
-public sealed class ClickHouseJsonColumnsReader : IArrowStreamSource, ILazyArrowRecordSource
+public sealed partial class ClickHouseJsonColumnsReader : IArrowStreamSource, ILazyArrowRecordSource
 {
     private readonly Schema? _schema;
     private readonly bool _leaveOpen;
@@ -67,11 +68,18 @@ public sealed class ClickHouseJsonColumnsReader : IArrowStreamSource, ILazyArrow
     private ValueTask<IArrowArrayStream> Open(Stream stream, bool leaveOpen, bool asynchronous, CancellationToken cancellationToken)
         => new ColumnsStream(stream, leaveOpen, asynchronous, _schema).OpenAsync(cancellationToken);
 
-    private sealed class ColumnsStream(
-        Stream stream, bool leaveOpen, bool asynchronous, Schema? schema, SharedJsonFile? file = null)
-        : JsonBatchStream(stream, leaveOpen, asynchronous, schema, file)
+    private sealed class ColumnsStream : JsonBatchStream
     {
-        private readonly bool _withMetadata = schema is null;
+        private readonly bool _withMetadata;
+
+        internal ColumnsStream(Stream stream, bool leaveOpen, bool asynchronous, Schema? schema, SharedJsonFile? file = null)
+            : base(stream, leaveOpen, asynchronous, schema, file)
+            => _withMetadata = schema is null;
+
+        internal ColumnsStream(TextReader reader, bool leaveOpen, bool asynchronous, Schema? schema)
+            : base(new BufferedJsonInput(reader, leaveOpen, asynchronous), asynchronous, schema)
+            => _withMetadata = schema is null;
+
         private ClickHouseMetadataInput? _metadata;
         private bool _read;
 

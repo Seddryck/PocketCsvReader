@@ -6,6 +6,9 @@ public abstract class ReaderBuilder<TBuilder>
     private readonly ProfileBuilderComponents _components = new();
     private readonly List<ReaderFilter> _filters = [];
 
+    protected static SourceBoundReaderBuilder<TReader> BindSource<TReader>(Func<TReader> build, ReaderSource source)
+        where TReader : ReaderWithSource => new(build, source);
+
     private readonly List<IExtractor> _extractors = [];
     private IExtractor? _containerDecompressor;
 

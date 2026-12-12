@@ -7,6 +7,9 @@ public sealed class CombinedLogReaderBuilder : ReaderBuilder<CombinedLogReaderBu
     protected override ParserOptimizationOptions NormalizeParserOptimizations(ParserOptimizationOptions options)
         => options with { RowCountAtStart = false };
 
+    public SourceBoundReaderBuilder<CombinedLogReader> From(ReaderSource source)
+        => BindSource(Build, source);
+
     public CombinedLogReader Build()
         => new(new WebLogProfile(
             WebLogFormat.Combined,

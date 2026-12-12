@@ -37,4 +37,9 @@ public sealed class JsonTableReader : FlatFileReader<JsonProfile, JsonTableDataR
 
     protected override JsonTableDataReader CreateDataReader(Stream stream)
         => new(stream, Profile, _columnNames);
+
+    protected override bool SupportsDecodedInput => true;
+
+    protected override JsonTableDataReader CreateDataReader(TextReader reader, bool leaveOpen)
+        => new(reader, Profile, leaveOpen, _columnNames);
 }

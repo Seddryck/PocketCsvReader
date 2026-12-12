@@ -3,13 +3,18 @@ using System.Data;
 namespace PocketCsvReader.Media;
 
 internal sealed class ExifDataReader(
-    IEnumerable<Func<Stream>> sources,
+    IEnumerable<Func<Stream>>? sources,
     IExtractor[] stages,
     ExifColumn[] columns,
-    Dictionary<string, int> ordinals) : IAsyncDataReader
+    Dictionary<string, int> ordinals,
+    ReaderSource? readerSource = null) : IAsyncDataReader, IReaderSourceInfo
 {
     private readonly object[] _values = new object[columns.Length];
+    private readonly Action? _rejectSyncRead = readerSource?.RejectSynchronousRead(nameof(ExifReader));
     private IEnumerator<Func<Stream>>? _inputs;
+    private ReaderSource.Cursor? _sourceInputs;
+
+    public ReaderSourceInfo? CurrentInput { get; private set; }
     private bool _end;
     private bool _pending;
     private bool _hasCurrent;
@@ -27,7 +32,8 @@ internal sealed class ExifDataReader(
         EnterOperation();
         try
         {
-            using (var source = OpenNext(default))
+            _rejectSyncRead?.Invoke();
+            using (var source = OpenNext(false, default).GetAwaiter().GetResult())
             {
                 if (source is null) return false;
                 ReadMetadata(source);
@@ -42,7 +48,7 @@ internal sealed class ExifDataReader(
         EnterOperation();
         try
         {
-            var source = OpenNext(cancellationToken);
+            var source = await OpenNext(true, cancellationToken).ConfigureAwait(false);
             if (source is null) return false;
             await using (source.ConfigureAwait(false))
                 ReadMetadata(source);
@@ -51,15 +57,30 @@ internal sealed class ExifDataReader(
         finally { ExitOperation(); }
     }
 
-    private Stream? OpenNext(CancellationToken cancellationToken)
+    private async ValueTask<Stream?> OpenNext(bool useAsync, CancellationToken cancellationToken)
     {
         ObjectDisposedException.ThrowIf(IsClosed, this);
         cancellationToken.ThrowIfCancellationRequested();
         _hasCurrent = false;
+        CurrentInput = null;
         Array.Clear(_values);
         if (_end) return null;
 
-        _inputs ??= sources.GetEnumerator();
+        if (readerSource is not null)
+        {
+            _sourceInputs ??= readerSource.Discover();
+            if (await _sourceInputs.Next(useAsync, nameof(ExifReader), cancellationToken).ConfigureAwait(false) is not { } input)
+            {
+                FinishInputs();
+                return null;
+            }
+            var stream = await input.OpenBytes(nameof(ExifReader), useAsync, seekable: false, cancellationToken)
+                .ConfigureAwait(false);
+            CurrentInput = new(input.Path, input.Partition);
+            return stream;
+        }
+
+        _inputs ??= sources!.GetEnumerator();
         if (!_pending && !_inputs.MoveNext())
         {
             FinishInputs();
@@ -153,7 +174,10 @@ internal sealed class ExifDataReader(
         var inputs = _inputs;
         _inputs = null;
         _end = true;
-        inputs?.Dispose();
+        var sourceInputs = _sourceInputs;
+        _sourceInputs = null;
+        try { inputs?.Dispose(); }
+        finally { sourceInputs?.Dispose(); }
     }
 
     public void Close()
@@ -164,6 +188,7 @@ internal sealed class ExifDataReader(
             if (IsClosed) return;
             IsClosed = true;
             _hasCurrent = false;
+            CurrentInput = null;
             Array.Clear(_values);
             FinishInputs();
         }

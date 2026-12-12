@@ -4,6 +4,8 @@ subtitle: Read logfmt and Labeled Tab-separated Values (LTSV)
 tags: [quick-start, formats]
 ---
 
+See [Input sources](../input-sources/) for supported inputs, source binding, and ownership.
+
 Install `PocketCsvReader.KeyValue` to read records whose fields carry their own labels. Use `LogfmtReaderBuilder` for space-separated `key=value` records or `LtsvReaderBuilder` for tab-separated `label:value` records.
 
 ```bash

@@ -4,6 +4,8 @@ subtitle: Read CEF and LEEF security events
 tags: [usage]
 ---
 
+See [Input sources](../input-sources/) for supported inputs, source binding, and ownership.
+
 ## Complete CEF example
 
 Install `PocketCsvReader.SecurityLogs`. Select the `msg` extension from a single CEF event. The seven header fields precede selected attributes.

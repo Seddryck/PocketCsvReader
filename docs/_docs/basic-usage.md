@@ -3,6 +3,8 @@ title: Read your first CSV
 tags: [quick-start]
 ---
 
+See [Input sources](../input-sources/) for supported inputs, source binding, and ownership.
+
 <span id="1-accessing-data-with-idatareader"></span>
 <span id="2-reading-into-a-datatable"></span>
 <span id="3-reading-as-arrays"></span>

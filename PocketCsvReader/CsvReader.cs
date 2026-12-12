@@ -102,6 +102,11 @@ namespace PocketCsvReader
         protected override CsvDataReader CreateDataReader(Stream stream)
             => new(stream, Profile);
 
+        protected override bool SupportsDecodedInput => true;
+
+        protected override CsvDataReader CreateDataReader(TextReader reader, bool leaveOpen)
+            => new(reader, Profile, leaveOpen);
+
         protected void RaiseProgressStatus(string status)
             => ProgressStatusChanged?.Invoke(this, new ProgressStatusEventArgs(status));
 

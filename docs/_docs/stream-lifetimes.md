@@ -3,6 +3,8 @@ title: Stream ownership and reader lifetimes
 tags: [usage]
 ---
 
+See [Input sources](../input-sources/) for supported inputs, source binding, and ownership.
+
 Opening, buffering, enumeration, and disposal are different events. Keep supplied input alive until the owning reader or enumerator finishes, and dispose it on early exit. Filename overloads stream input too.
 
 ## Ownership table

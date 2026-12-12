@@ -19,6 +19,18 @@ public sealed class WebLogDataReader : BaseDataReader<WebLogProfile>
             Fields = [.. WebLogRecordSource.CombinedFields];
     }
 
+    internal WebLogDataReader(TextReader reader, WebLogProfile profile, bool leaveOpen)
+        : base(reader, profile, new StringMapper(profile.ParserOptimizations.PoolString), leaveOpen)
+    {
+        if (profile.Format == WebLogFormat.Common)
+            Fields = [.. WebLogRecordSource.CommonFields];
+        else if (profile.Format == WebLogFormat.Combined)
+            Fields = [.. WebLogRecordSource.CombinedFields];
+    }
+
+    protected override IRecordSource<WebLogProfile> CreateTextRecordSource(TextReader reader, WebLogProfile profile)
+        => new WebLogRecordSource(reader, profile);
+
     protected override IRecordSource<WebLogProfile> CreateRecordSource(StreamReader reader, WebLogProfile profile)
         => new WebLogRecordSource(reader, profile);
 

@@ -27,7 +27,7 @@ internal sealed class JsonRecordSource : IBorrowedCharacterRecordSource<JsonProf
     public JsonProfile Profile { get; }
     internal string[]? TableHeader { get; private set; }
 
-    public JsonRecordSource(StreamReader reader, JsonProfile profile, bool table = false, int? tableWidth = null)
+    public JsonRecordSource(TextReader reader, JsonProfile profile, bool table = false, int? tableWidth = null)
     {
         Profile = profile;
         _table = table;

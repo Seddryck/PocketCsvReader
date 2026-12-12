@@ -28,7 +28,7 @@ public sealed class NetCdfCdlOptions
 /// in a temporary file. The returned stream owns the staging file. Each returned batch has
 /// independent storage and must be disposed by the caller.
 /// </remarks>
-public sealed class NetCdfCdlReader : IArrowStreamSource
+public sealed partial class NetCdfCdlReader : IArrowStreamSource
 {
     private readonly NetCdfCdlOptions _options;
 
@@ -83,19 +83,18 @@ public sealed class NetCdfCdlReader : IArrowStreamSource
             FileOptions.SequentialScan | (asynchronous ? FileOptions.Asynchronous : FileOptions.None));
     }
 
-    private async ValueTask<IArrowArrayStream> Open(Stream stream, bool leaveOpen, bool asynchronous, CancellationToken token)
+    private ValueTask<IArrowArrayStream> Open(Stream stream, bool leaveOpen, bool asynchronous, CancellationToken token)
     {
         ArgumentNullException.ThrowIfNull(stream);
-        var store = new CdlStore(asynchronous);
-        try
+        return OpenCore(Parse, asynchronous, token);
+
+        async ValueTask<CdlDataset> Parse(CdlStore store)
         {
-            CdlDataset dataset;
             try
             {
                 token.ThrowIfCancellationRequested();
                 using var reader = new StreamReader(stream, new UTF8Encoding(true, true), detectEncodingFromByteOrderMarks: false, leaveOpen: true);
-                using var buffer = new SingleBuffer(reader, 4096);
-                dataset = await new CdlParser(new CdlLexer(buffer, asynchronous, token), store, token).ParseAsync().ConfigureAwait(false);
+                return await ParseText(reader, store, asynchronous, token).ConfigureAwait(false);
             }
             catch (DecoderFallbackException exception)
             {
@@ -106,7 +105,16 @@ public sealed class NetCdfCdlReader : IArrowStreamSource
                 if (!leaveOpen)
                     await DisposeInputAsync(stream, asynchronous).ConfigureAwait(false);
             }
+        }
+    }
 
+    private async ValueTask<IArrowArrayStream> OpenCore(Func<CdlStore, ValueTask<CdlDataset>> parse,
+        bool asynchronous, CancellationToken token)
+    {
+        var store = new CdlStore(asynchronous);
+        try
+        {
+            var dataset = await parse(store).ConfigureAwait(false);
             token.ThrowIfCancellationRequested();
             return CdlProjection.Create(dataset, store, _options);
         }
@@ -115,6 +123,13 @@ public sealed class NetCdfCdlReader : IArrowStreamSource
             store.Dispose();
             throw;
         }
+    }
+
+    private static async ValueTask<CdlDataset> ParseText(TextReader reader, CdlStore store,
+        bool asynchronous, CancellationToken token)
+    {
+        using var buffer = new SingleBuffer(reader, 4096);
+        return await new CdlParser(new CdlLexer(buffer, asynchronous, token), store, token).ParseAsync().ConfigureAwait(false);
     }
 
     private static ValueTask DisposeInputAsync(Stream stream, bool asynchronous)
