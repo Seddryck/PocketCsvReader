@@ -22,6 +22,41 @@ public class ParquetReaderTests
         Assert.That(batch.Column(2).IsNull(0), Is.True);
     }
 
+    [Test]
+    public async Task AsyncRowsReadFooterAndRowGroupsAsynchronouslyAndDisposeOwnedInput()
+    {
+        using var file = CreateFile();
+        using var input = new AsyncOnlyParquetInput(file.ToArray());
+        var source = ReaderSource.From(_ => ValueTask.FromResult<Stream>(input));
+        var parquet = new ParquetReader();
+        await using (var rows = await parquet.ToDataReaderAsync(source, ["Count", "Id"]))
+        {
+            var readsAfterOpen = input.AsyncReads;
+            Assert.That(readsAfterOpen, Is.Positive);
+            Assert.That(await rows.ReadAsync(), Is.True);
+            Assert.That(input.AsyncReads, Is.GreaterThan(readsAfterOpen));
+            Assert.That(rows.IsDBNull(0), Is.True);
+            Assert.That(rows.GetInt32(1), Is.EqualTo(1));
+        }
+        Assert.That(input.CanRead, Is.False);
+    }
+
+    [Test]
+    public async Task AsyncRowsObserveCancellationDuringNativeRead()
+    {
+        using var file = CreateFile();
+        using var input = new AsyncOnlyParquetInput(file.ToArray());
+        var parquet = new ParquetReader();
+        await using var rows = await parquet.ToDataReaderAsync(ReaderSource.From(input));
+        input.PauseReads = true;
+        using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        var read = rows.ReadAsync(cancellation.Token);
+        await input.ReadStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        cancellation.Cancel();
+        Assert.That(async () => await read, Throws.InstanceOf<OperationCanceledException>());
+        Assert.That(input.CanRead, Is.True);
+    }
+
     public sealed record ParquetRow(int Id, string Name, int? Count);
 
     [Test]

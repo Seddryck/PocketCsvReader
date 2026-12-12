@@ -12,6 +12,34 @@ public sealed partial class ParquetReader : IRowReader
     public ParquetDataReader ToDataReader(ReaderSource source, IReadOnlyList<string>? columns = null)
         => ReaderSourceOperations.Open(source, nameof(ParquetReader), stream => OpenDataReader(stream, columns), seekable: true);
 
+    public async ValueTask<DbDataReader> ToDbDataReaderAsync(ReaderSource source, CancellationToken cancellationToken = default)
+        => await ToDataReaderAsync(source, cancellationToken: cancellationToken).ConfigureAwait(false);
+
+    public ValueTask<ParquetDataReader> ToDataReaderAsync(ReaderSource source, IReadOnlyList<string>? columns = null,
+        CancellationToken cancellationToken = default)
+        => ReaderSourceOperations.OpenAsync(source, nameof(ParquetReader), (stream, token) =>
+            new ValueTask<ParquetDataReader>(Task.Run(() => OpenAsyncRows(stream, columns, token), token)),
+            cancellationToken, seekable: true);
+
+    private static ParquetDataReader OpenAsyncRows(Stream stream, IReadOnlyList<string>? columns, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        var input = new AsyncParquetInput(stream) { CancellationToken = token };
+        try
+        {
+            return new(new ParquetSharp.ParquetFileReader(input, leaveOpen: true), columns, input, stream, token);
+        }
+        catch
+        {
+            token.ThrowIfCancellationRequested();
+            throw;
+        }
+        finally
+        {
+            input.CancellationToken = default;
+        }
+    }
+
     public SchemaResult ReadSchema(ReaderSource source)
         => ReaderSourceOperations.Open(source, nameof(ParquetReader), stream => ReadSchema(stream), seekable: true);
 

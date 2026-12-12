@@ -195,4 +195,31 @@ public class WebLogReaderTests
         string Request,
         int StatusCode,
         long ResponseBytes);
+
+    [TestCase("common", "StatusCode")]
+    [TestCase("combined", "StatusCode")]
+    [TestCase("w3c", "sc-status")]
+    public async Task ReaderSourceOutputs_PreserveEachLogLayout(string format, string column)
+    {
+        const string common = "127.0.0.1 - frank [10/Oct/2000:13:55:36 -0700] \"GET / HTTP/1.0\" 200 42";
+        var source = ReaderSource.Text(format switch
+        {
+            "common" => common + "\n",
+            "combined" => common + " \"-\" \"agent\"\n",
+            _ => "#Fields: date time sc-status\n2026-09-30 12:34:56 200\n",
+        });
+        (IRowReader Direct, IRowReader Bound) readers = format switch
+        {
+            "common" => (new CommonLogReader(), new CommonLogReaderBuilder().From(source).Build()),
+            "combined" => (new CombinedLogReader(), new CombinedLogReaderBuilder().From(source).Build()),
+            _ => (new W3cExtendedLogReader(), new W3cExtendedLogReaderBuilder().From(source).Build()),
+        };
+
+        var value = readers.Direct.ToDictionaries(source).Single()[column];
+        Assert.That(value, Is.Not.Null);
+        await using var rows = readers.Bound.ToDictionariesAsync().GetAsyncEnumerator();
+        Assert.That(await rows.MoveNextAsync(), Is.True);
+        Assert.That(rows.Current[column], Is.EqualTo(value));
+        Assert.That(await rows.MoveNextAsync(), Is.False);
+    }
 }

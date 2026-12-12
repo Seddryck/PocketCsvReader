@@ -172,7 +172,7 @@ A **byte input** is a file, byte buffer, stream, or stream factory. **Sequences*
 
 A `DataTable`, a schema or tag inspection that takes an input, and a single Arrow stream require a single input. Use Arrow batch enumeration to read a sequence. Each input's Arrow layout is determined separately, except CSV batch output follows the configured CSV batch header and schema rules. CSV uses ordered, sequential acquisition for `ReaderSource`; existing CSV batch overloads also offer parallel file processing.
 
-The [output model guide](../output-models/#shared-outputs-through-irowreader) covers the common outputs available when a configured tabular reader is used through `IRowReader`.
+The [output model guide](../output-models/#output-matrix) shows each format's row, table, and Arrow outputs and describes how asynchronous opening and reading work.
 
 ## Opening, ownership, and errors
 

@@ -1,10 +1,21 @@
+using System.Data.Common;
 using Apache.Arrow;
 using Apache.Arrow.Ipc;
 
 namespace PocketCsvReader.Arrow.NetCdf;
 
-public sealed partial class NetCdfCdlReader
+public sealed partial class NetCdfCdlReader : IRowReader
 {
+    public ArrowDataReader ToDataReader(ReaderSource source) => new(ToArrowStream(source));
+
+    public DbDataReader ToDbDataReader(ReaderSource source) => ToDataReader(source);
+
+    public async ValueTask<ArrowDataReader> ToDataReaderAsync(ReaderSource source, CancellationToken cancellationToken = default)
+        => new(await ToArrowStreamAsync(source, cancellationToken).ConfigureAwait(false));
+
+    public async ValueTask<DbDataReader> ToDbDataReaderAsync(ReaderSource source, CancellationToken cancellationToken = default)
+        => await ToDataReaderAsync(source, cancellationToken).ConfigureAwait(false);
+
     public IArrowArrayStream ToArrowStream(ReaderSource source)
         => OpenSingle(source, false, default).GetAwaiter().GetResult();
 

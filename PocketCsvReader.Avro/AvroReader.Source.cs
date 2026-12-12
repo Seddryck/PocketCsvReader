@@ -12,6 +12,13 @@ public sealed partial class AvroReader : IRowReader
     public AvroDataReader ToDataReader(ReaderSource source, IReadOnlyList<string>? columns = null)
         => ReaderSourceOperations.Open(source, nameof(AvroReader), stream => OpenDataReader(stream, columns));
 
+    public async ValueTask<DbDataReader> ToDbDataReaderAsync(ReaderSource source, CancellationToken cancellationToken = default)
+        => await ToDataReaderAsync(source, cancellationToken: cancellationToken).ConfigureAwait(false);
+
+    public async ValueTask<AvroDataReader> ToDataReaderAsync(ReaderSource source, IReadOnlyList<string>? columns = null,
+        CancellationToken cancellationToken = default)
+        => new(await ToArrowStreamAsync(source, DataReaderBatchSize, cancellationToken).ConfigureAwait(false), columns);
+
     public SchemaResult ReadSchema(ReaderSource source)
         => ReaderSourceOperations.Open(source, nameof(AvroReader), stream => ReadSchema(stream));
 

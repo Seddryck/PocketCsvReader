@@ -356,5 +356,20 @@ public class SecurityLogReaderTests
             return ValueTask.FromResult(count);
         }
     }
-}
 
+    [TestCase(SecurityLogFormat.Cef, "10.52.116.160")]
+    [TestCase(SecurityLogFormat.Leef, "192.0.2.1")]
+    public async Task ReaderSourceOutputs_KeepSecurityAttributes(SecurityLogFormat format, string address)
+    {
+        var source = ReaderSource.Text(Sample(format));
+        Assert.That(Reader(format).ToDictionaries(source).Single()["src"], Is.EqualTo(address));
+
+        IRowReader bound = format == SecurityLogFormat.Cef
+            ? new CefReaderBuilder().From(source).Build()
+            : new LeefReaderBuilder().From(source).Build();
+        await using var rows = bound.ToDictionariesAsync().GetAsyncEnumerator();
+        Assert.That(await rows.MoveNextAsync(), Is.True);
+        Assert.That(rows.Current["src"], Is.EqualTo(address));
+        Assert.That(await rows.MoveNextAsync(), Is.False);
+    }
+}

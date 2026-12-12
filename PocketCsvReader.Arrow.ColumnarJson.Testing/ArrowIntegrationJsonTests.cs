@@ -45,6 +45,34 @@ public class ArrowIntegrationJsonTests
     }
 
     [Test]
+    public async Task ScalarRowsPreserveTypesAcrossEmptyAndNonemptyBatches()
+    {
+        string fixture = Fixture.Replace("NANOSECOND", "MICROSECOND", StringComparison.Ordinal);
+        using var input = new AsyncOnlyInput(fixture, 11);
+        IRowReader reader = new ArrowIntegrationJsonReader();
+        await using var rows = reader.ToObjectArraysAsync(ReaderSource.From(input, leaveOpen: false)).GetAsyncEnumerator();
+        Assert.That(await rows.MoveNextAsync(), Is.True);
+        Assert.That(rows.Current[0], Is.EqualTo(ulong.MaxValue));
+        Assert.That(rows.Current[1], Is.EqualTo("café"));
+        Assert.That(rows.Current[3], Is.EqualTo(-123.45m));
+        Assert.That(input.BytesRead, Is.LessThan(Encoding.UTF8.GetByteCount(fixture)));
+        Assert.That(await rows.MoveNextAsync(), Is.True);
+        Assert.That(rows.Current[1], Is.Null);
+        Assert.That(await rows.MoveNextAsync(), Is.False);
+        Assert.That(input.Disposed, Is.True);
+    }
+
+    [Test]
+    public void ScalarRowsRejectUnsupportedPrecisionAndCloseOwnedInput()
+    {
+        using var input = new MemoryStream(Encoding.UTF8.GetBytes(Fixture));
+        IRowReader reader = new ArrowIntegrationJsonReader();
+        var error = Assert.Throws<NotSupportedException>(() => reader.ToDbDataReader(ReaderSource.From(input, leaveOpen: false)));
+        Assert.That(error!.Message, Does.Contain("'at'").And.Contain("timestamp"));
+        Assert.That(input.CanRead, Is.False);
+    }
+
+    [Test]
     public async Task PreservesSchemaAndBatchBoundariesOnAsyncOnlyInput()
     {
         using var input = new AsyncOnlyInput(Fixture, 11);

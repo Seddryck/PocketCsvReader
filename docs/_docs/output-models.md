@@ -3,25 +3,25 @@ title: Choose an output model
 tags: [usage]
 ---
 
-Choose the row shape and lifetime you need before choosing an optimization. Most readers expose shared output APIs, but CSV's span-based object mapper and its `ToAsync<T>` API differ from data-reader mappers on extension readers.
+Choose an output based on the row shape and lifetime your application needs. See [Input sources](../input-sources/) for files, streams, decoded text, and builder-bound sources.
 
 ## Compare outputs
 
 | API | Contents | Streaming | Who disposes the row reader |
 | --- | --- | --- | --- |
-| `ToDataReader` | Current row, typed/raw getters | Yes | The caller disposes the returned reader. |
-| `ToDbDataReader` | Standard ADO.NET row reader | Yes, with provider-specific async behavior | The caller disposes the returned reader. |
+| `ToDataReader`, `ToDataReaderAsync` where available | Current row, typed/raw getters | Yes | The caller disposes the returned reader. |
+| `ToDbDataReader`, `ToDbDataReaderAsync` | Standard ADO.NET row reader | Yes, with format-specific async behavior | The caller disposes the returned reader. |
 | `To<T>` | Constructor-mapped or custom-mapped objects | Yes | The enumerator disposes it when enumeration ends or the enumerator is disposed. |
 | `ToAsync<T>` | Async mapped objects | Yes | The async enumerator disposes it when enumeration ends or the enumerator is disposed. |
-| `ToArrayString` | `string?[]` in current field order | Yes | The enumerator disposes it when enumeration ends or the enumerator is disposed. |
-| `ToObjectArrays` | `object?[]`, parsed values | Yes | The enumerator disposes it when enumeration ends or the enumerator is disposed. |
-| `ToDictionaries` | Read-only string-keyed parsed values | Yes | The enumerator disposes it when enumeration ends or the enumerator is disposed. |
-| `ToDynamic` | `ExpandoObject` with parsed members | Yes | The enumerator disposes it when enumeration ends or the enumerator is disposed. |
+| `ToArrayString`, `ToArrayStringAsync` | `string?[]` in current field order | Yes | The enumerator disposes it when enumeration ends or the enumerator is disposed. |
+| `ToObjectArrays`, `ToObjectArraysAsync` | `object?[]`, parsed values | Yes | The enumerator disposes it when enumeration ends or the enumerator is disposed. |
+| `ToDictionaries`, `ToDictionariesAsync` | Read-only string-keyed parsed values | Yes | The enumerator disposes it when enumeration ends or the enumerator is disposed. |
+| `ToDynamic`, `ToDynamicAsync` | `ExpandoObject` with parsed members | Yes | The enumerator disposes it when enumeration ends or the enumerator is disposed. |
 | `ToDataTable` | Complete in-memory table | No | The method disposes it before returning the table. |
 
 The output determines when the row reader is disposed. Input ownership follows the overload or source. With `ReaderSource`, the same rules apply to every output above and to Arrow outputs. The reader owns files and factory-created streams. A caller-supplied stream or text reader stays open by default. Use `leaveOpen: false` to transfer ownership when the reader acquires it. Disposing an ADO.NET adapter also disposes its underlying row reader. See [stream lifetimes](../stream-lifetimes/) for legacy overload defaults and [migrate before 3.0](../input-sources/#migrate-legacy-overloads-before-30) for equivalent `ReaderSource` calls.
 
-`ToDataTable` defaults to string columns, with an integer column for generated CSV row numbers. For CSV files and streams, pass `columnTypes: DataTableColumnTypes.Schema` to load configured types and parsed values. Undeclared columns are strings, nullable fields use their underlying CLR type, and null values are stored as `DBNull.Value`. Schema mode creates columns from the CSV header even when there are no data rows. See [stream lifetimes](../stream-lifetimes/) for lazy versus eager creation and early exits.
+`ToDataTable` loads the complete input synchronously. Its default text mode keeps ordinary columns as strings and generated CSV row numbers as integers. Pass `DataTableColumnTypes.Schema` to keep parsed CLR values and store nulls as `DBNull.Value`. CSV keeps undeclared columns as strings and preserves the header on empty input. Other readers use the field types they expose. On empty input, schema mode creates columns when the reader still exposes a layout after its first read.
 
 ## Shared outputs through IRowReader
 
@@ -43,17 +43,56 @@ foreach (var name in reader.MapRows(source, row => row.GetString(0)))
 Ada
 ```
 
-| Reader families | Row reader | Typed mapping | Arrays, dictionaries, and dynamic | DataTable | Arrow from rows |
-| --- | --- | --- | --- | --- | --- |
-| CSV, fixed-width, JSON/JSONC, JSON tables, NDJSON, Markdown, Logfmt/LTSV, Common/Combined/W3C, CEF/LEEF | ADO.NET | `To<T>`, `ToAsync<T>`, `MapRows`, `MapRowsAsync` | Sync | Text columns, with the CSV row-number exception | Streams and batches |
-| EXIF metadata | ADO.NET | Same shared outputs | Sync | Text columns | Streams and batches |
-| Avro and Parquet | ADO.NET | Same shared outputs | Sync | Text columns | Streams and batches for supported row types |
+## Output matrix
 
-The shaped enumerables stream independently owned rows. A mapping callback receives the live row, so copy any values you need after advancing. The default `To<T>` and `ToAsync<T>` use a public constructor whose parameters match the number and order of fields. A callback can select or convert fields explicitly. String outputs format typed scalar values from ADO.NET providers using the invariant culture and represent byte arrays as base64. Flat-file string outputs retain their existing field text behavior.
+Each row sequence supports synchronous and asynchronous enumeration. `To<T>` and `ToAsync<T>` use a constructor or callback. `MapRows` and `MapRowsAsync` expose the live row to the callback. Arrays, dictionaries, and dynamic results own their row values. Shape methods normalize `DBNull.Value` to `null`. String shapes keep source text for flat files and use invariant formatting for typed provider values, including base64 for binary data.
 
-Async mapping and Arrow conversion use the underlying reader's `ReadAsync`. Avro and Parquet currently open their shared ADO.NET path synchronously. Use their native async Arrow outputs when you need asynchronous input opening. The shared table and Arrow stream outputs take a single input. Shared row sequences and Arrow batches follow the reader's input cardinality, and the Arrow adapter rejects changing layouts and unsupported column types.
+| Reader family | Forward-only rows | Typed mapping | Shaped arrays, dictionaries, dynamic | DataTable | Arrow stream | Arrow batches |
+| --- | --- | --- | --- | --- | --- | --- |
+| CSV | PocketCsvReader and ADO.NET | Sync and async, including span mapping | Sync and async | Text or schema | Sync and async | Sync and async, with optional source info |
+| Fixed-width | PocketCsvReader and ADO.NET | Sync and async | Sync and async | Text or schema | Sync and async | Sync and async |
+| JSON / JSONC | PocketCsvReader and ADO.NET | Sync and async | Sync and async | Text or schema | Sync and async | Sync and async |
+| JSON tables | PocketCsvReader and ADO.NET | Sync and async | Sync and async | Text or schema | Sync and async | Sync and async |
+| NDJSON | PocketCsvReader and ADO.NET | Sync and async | Sync and async | Text or schema | Sync and async | Sync and async |
+| Markdown tables | PocketCsvReader and ADO.NET | Sync and async | Sync and async | Text or schema | Sync and async | Sync and async |
+| Logfmt / LTSV | PocketCsvReader and ADO.NET | Sync and async | Sync and async | Text or schema | Sync and async | Sync and async |
+| Common / Combined / W3C web logs | PocketCsvReader and ADO.NET | Sync and async | Sync and async | Text or schema | Sync and async | Sync and async |
+| CEF / LEEF | PocketCsvReader and ADO.NET | Sync and async | Sync and async | Text or schema | Sync and async | Sync and async |
+| EXIF metadata | PocketCsvReader and ADO.NET | Sync and async | Sync and async | Text or schema | Sync and async | Sync and async |
+| Avro | ADO.NET, scalar columns | Sync and async | Sync and async | Text or schema | Native, sync and async | Native, sync and async |
+| Parquet | ADO.NET, scalar leaves | Sync and async | Sync and async | Text or schema | Native, sync and async | Native, sync and async |
+| Arrow integration JSON | ADO.NET, supported scalars | Sync and async | Sync and async | Text or schema | Native, sync and async, with a lazy variant | Native, sync and async |
+| ClickHouse columnar JSON | ADO.NET, supported scalars | Sync and async | Sync and async | Text or schema | Native, sync and async, with a lazy variant | Native, sync and async |
+| NetCDF CDL | ADO.NET, supported scalar projection | Sync and async | Sync and async | Text or schema | Native, sync and async | Native, sync and async |
 
-CSV's span-based mapping and Avro and Parquet's native Arrow APIs remain available. [Arrow integration JSON and ClickHouse columnar JSON](../columnar-json/) and [NetCDF CDL](../netcdf-cdl/) continue to offer their format-specific Arrow APIs.
+Row outputs use the core APIs. Converting a flat reader or EXIF rows to Arrow requires the optional Arrow package. For native Arrow formats, use the format reader's own Arrow methods to retain metadata, nested columns, precision, and native batch behavior. Calling the generic Arrow extensions through `IRowReader` converts the row projection to Arrow using the shared scalar column types.
+
+### Asynchronous opening and reading
+
+- Flat-file readers acquire input on the first read. `ReadAsync` uses async source discovery, async factories, and async buffered I/O. Parsing buffered data runs on the calling thread.
+- Avro, Parquet, Arrow integration JSON, ClickHouse columnar JSON, and NetCDF CDL expose `ToDataReaderAsync` for async opening and `ReadAsync` for async advancement. Shared async shapes and mapping select that opening path. When you open a binary or Arrow-native reader synchronously, later advancement retains the transport mode selected at opening. Parquet and Avro call their native decoders on workers when asynchronous input is requested.
+- EXIF asynchronously discovers and opens input, then invokes its extractor and metadata decoder synchronously. Its async APIs support cancellation between images. The metadata decoder requires a stream that supports synchronous reads.
+- Native columnar readers keep their existing buffering and staging model. The row adapter advances through one Arrow batch at a time. ClickHouse may stage packed columns before yielding its first batch, and CDL stages input before producing its configured row projection.
+
+Pass a cancellation token to the async API or use `WithCancellation` when enumerating. Dispose an async enumerator on early exit. A reader opened explicitly stays the caller's responsibility.
+
+### Scalar projection and layout
+
+- Avro supports top-level scalar columns, including dictionary-backed enums. Parquet supports scalar leaves under non-repeated structs using their dotted paths. Select supported columns with `ToDataReader` or `ToDataReaderAsync` when a file also contains unsupported columns. Both readers keep their existing scalar type mappings.
+- Arrow integration JSON, ClickHouse and CDL expose scalar CLR values. The row adapter rejects nested and repeated columns, nanosecond timestamp and time columns, Decimal128 precision above 28, and Decimal256 with `NotSupportedException`. A duration must fit in whole CLR ticks. Binary row values are copied so they can outlive the batch. Use the native Arrow outputs for other Arrow types.
+- Tables and Arrow streams take a single input. Flat-file and EXIF row sequences can advance through multiple inputs. Avro, Parquet, Arrow integration JSON, ClickHouse and CDL use one input for row outputs and accept multiple inputs through native Arrow batch enumerables. Those batches retain each input's schema.
+- Arrays, dictionaries, and dynamic rows reflect the current record's layout. Shared tables require a stable column count and name per ordinal. Schema tables also require stable field types. A flat-file table or row-to-Arrow conversion reports a layout change with `InvalidDataException`. CSV's existing concrete table overloads retain their CSV field-width rules. Use a configured stable projection when labels or W3C directives can change.
+
+### Schema and metadata inspection
+
+| Capability | API |
+| --- | --- |
+| Declared row layout | `ReadSchema` for fixed-width, Common Log Format, W3C, Avro, and Parquet |
+| Sampled schema or dialect | `CsvInference`, `NdjsonInference`, and `KeyValueInference` for Logfmt / LTSV |
+| Native Arrow schema and metadata | `Schema` on the format's `IArrowArrayStream` |
+| EXIF tags | `ExifReader.ReadTags` for directory names and tag IDs |
+
+See [Shared schema discovery](../shared-schema/) for declared and inferred layouts.
 
 ## Parsed rows
 

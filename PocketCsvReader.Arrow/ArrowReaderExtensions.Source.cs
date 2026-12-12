@@ -65,9 +65,9 @@ public static partial class ArrowReaderExtensions
         int batchSize = SourceBatchSize(options);
         return ArrowSourceOperations.BatchesAsync(source, reader.GetType().Name, reader.AllowsText, Open, cancellationToken);
 
-        async ValueTask<IArrowArrayStream> Open(ReaderSource.Input input, bool _, CancellationToken token)
+        async ValueTask<IArrowArrayStream> Open(ReaderSource.Input input, bool useAsync, CancellationToken token)
         {
-            var rows = await reader.OpenSource(input, true, token).ConfigureAwait(false);
+            var rows = await reader.OpenSource(input, useAsync, token).ConfigureAwait(false);
             return await FlatFileArrowStream.OpenAsync(rows, batchSize, token).ConfigureAwait(false);
         }
     }

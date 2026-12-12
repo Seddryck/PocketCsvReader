@@ -31,14 +31,70 @@ public static class RowReaderExtensions
     public static IEnumerable<dynamic> ToDynamic(this IRowReader reader)
         => reader.ToDynamic(GetBoundSource(reader));
 
+    /// <summary>Streams independently owned arrays of source text.</summary>
+    public static IAsyncEnumerable<string?[]> ToArrayStringAsync(this IRowReader reader, ReaderSource source,
+        CancellationToken cancellationToken = default)
+        => reader.MapRowsAsync(source, static rows => DataReaderMaterializer.ReadStringArray(Unwrap(rows)), cancellationToken);
+
+    public static IAsyncEnumerable<string?[]> ToArrayStringAsync(this IRowReader reader,
+        CancellationToken cancellationToken = default)
+        => reader.ToArrayStringAsync(GetBoundSource(reader), cancellationToken);
+
+    /// <summary>Streams independently owned arrays of parsed values.</summary>
+    public static IAsyncEnumerable<object?[]> ToObjectArraysAsync(this IRowReader reader, ReaderSource source,
+        CancellationToken cancellationToken = default)
+        => reader.MapRowsAsync(source, static rows => DataReaderMaterializer.ReadObjectArray(Unwrap(rows)), cancellationToken);
+
+    public static IAsyncEnumerable<object?[]> ToObjectArraysAsync(this IRowReader reader,
+        CancellationToken cancellationToken = default)
+        => reader.ToObjectArraysAsync(GetBoundSource(reader), cancellationToken);
+
+    /// <summary>Streams parsed values by field name.</summary>
+    public static IAsyncEnumerable<IReadOnlyDictionary<string, object?>> ToDictionariesAsync(this IRowReader reader,
+        ReaderSource source, CancellationToken cancellationToken = default)
+        => reader.MapRowsAsync(source, static rows => DataReaderMaterializer.ReadDictionary(Unwrap(rows)), cancellationToken);
+
+    public static IAsyncEnumerable<IReadOnlyDictionary<string, object?>> ToDictionariesAsync(this IRowReader reader,
+        CancellationToken cancellationToken = default)
+        => reader.ToDictionariesAsync(GetBoundSource(reader), cancellationToken);
+
+    /// <summary>Streams dynamic objects with a member for each field.</summary>
+    public static IAsyncEnumerable<dynamic> ToDynamicAsync(this IRowReader reader, ReaderSource source,
+        CancellationToken cancellationToken = default)
+        => reader.MapRowsAsync<dynamic>(source, static rows => DataReaderMaterializer.ReadDynamic(Unwrap(rows)), cancellationToken);
+
+    public static IAsyncEnumerable<dynamic> ToDynamicAsync(this IRowReader reader,
+        CancellationToken cancellationToken = default)
+        => reader.ToDynamicAsync(GetBoundSource(reader), cancellationToken);
+
+    public static DbDataReader ToDbDataReader(this IRowReader reader) => reader.ToDbDataReader(GetBoundSource(reader));
+
+    public static ValueTask<DbDataReader> ToDbDataReaderAsync(this IRowReader reader, ReaderSource source,
+        CancellationToken cancellationToken = default)
+        => reader.ToDbDataReaderAsync(source, cancellationToken);
+
+    public static ValueTask<DbDataReader> ToDbDataReaderAsync(this IRowReader reader,
+        CancellationToken cancellationToken = default)
+        => reader.ToDbDataReaderAsync(GetBoundSource(reader), cancellationToken);
+
     public static DataTable ToDataTable(this IRowReader reader, ReaderSource source)
+        => reader.ToDataTable(source, DataTableColumnTypes.Text);
+
+    public static DataTable ToDataTable(this IRowReader reader, ReaderSource source, DataTableColumnTypes columnTypes)
     {
         ValidateSource(reader, source, useAsync: false, single: true);
+        DataReaderMaterializer.ValidateColumnTypes(columnTypes);
+        if (columnTypes == DataTableColumnTypes.Schema && reader is CsvReader csv)
+            return csv.ToDataTable(source, columnTypes);
+
         using var rows = reader.ToDbDataReader(source);
-        return DataReaderMaterializer.ToDataTable(Unwrap(rows), validateLayout: true);
+        return DataReaderMaterializer.ToDataTable(Unwrap(rows), validateLayout: true, columnTypes);
     }
 
     public static DataTable ToDataTable(this IRowReader reader) => reader.ToDataTable(GetBoundSource(reader));
+
+    public static DataTable ToDataTable(this IRowReader reader, DataTableColumnTypes columnTypes)
+        => reader.ToDataTable(GetBoundSource(reader), columnTypes);
 
     /// <summary>Maps the current row. Copy values needed after advancing to the next row.</summary>
     public static IEnumerable<T> MapRows<T>(this IRowReader reader, ReaderSource source, Func<DbDataReader, T> map,
@@ -73,7 +129,7 @@ public static class RowReaderExtensions
         ArgumentNullException.ThrowIfNull(map);
         ValidateSource(reader, source, useAsync: true);
         cancellationToken.ThrowIfCancellationRequested();
-        await using var rows = reader.ToDbDataReader(source);
+        await using var rows = await reader.ToDbDataReaderAsync(source, cancellationToken).ConfigureAwait(false);
         while (await rows.ReadAsync(cancellationToken).ConfigureAwait(false))
         {
             cancellationToken.ThrowIfCancellationRequested();

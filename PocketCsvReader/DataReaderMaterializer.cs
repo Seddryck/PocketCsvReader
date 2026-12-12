@@ -11,43 +11,65 @@ internal static class DataReaderMaterializer
     {
         ArgumentNullException.ThrowIfNull(reader);
         while (reader.Read())
-        {
-            IDictionary<string, object?> row = new ExpandoObject();
-            for (var index = 0; index < reader.FieldCount; index++)
-            {
-                var name = reader.GetName(index);
-                if (!row.TryAdd(name, null))
-                    throw new DuplicateNameException($"Duplicate field name '{name}' cannot be materialized as a dynamic object.");
-            }
-            for (var index = 0; index < reader.FieldCount; index++)
-                row[reader.GetName(index)] = ReadValue(reader, index);
-            yield return (ExpandoObject)row;
-        }
+            yield return ReadDynamic(reader);
     }
 
-    public static DataTable ToDataTable(IDataReader reader, bool validateLayout = false)
+    internal static ExpandoObject ReadDynamic(IDataRecord reader)
+    {
+        IDictionary<string, object?> row = new ExpandoObject();
+        for (var index = 0; index < reader.FieldCount; index++)
+        {
+            var name = reader.GetName(index);
+            if (!row.TryAdd(name, null))
+                throw new DuplicateNameException($"Duplicate field name '{name}' cannot be materialized as a dynamic object.");
+        }
+        for (var index = 0; index < reader.FieldCount; index++)
+            row[reader.GetName(index)] = ReadValue(reader, index);
+        return (ExpandoObject)row;
+    }
+
+    public static DataTable ToDataTable(IDataReader reader, bool validateLayout = false,
+        DataTableColumnTypes columnTypes = DataTableColumnTypes.Text)
     {
         ArgumentNullException.ThrowIfNull(reader);
         var table = new DataTable();
-        if (!reader.Read())
+        var useSchema = columnTypes == DataTableColumnTypes.Schema;
+        var hasRow = reader.Read();
+        if (!hasRow && !(useSchema && reader is DbDataReader))
             return table;
 
         var fieldCount = reader.FieldCount;
         var hasRowNumber = reader is CsvDataReader { HasRowNumber: true }
             or CsvBatchDataReader { HasRowNumber: true };
         for (var index = 0; index < fieldCount; index++)
-            table.Columns.Add(reader.GetName(index), hasRowNumber && index == 0 ? typeof(int) : typeof(string));
+        {
+            Type type = useSchema ? ColumnType(reader, index)
+                : hasRowNumber && index == 0 ? typeof(int) : typeof(string);
+            table.Columns.Add(reader.GetName(index), type);
+        }
 
-        AddRows(table, reader, hasRowNumber, useSchema: false, validateLayout);
+        if (hasRow)
+            AddRows(table, reader, hasRowNumber, useSchema, validateLayout);
         return table;
+    }
+
+    private static Type ColumnType(IDataRecord reader, int index)
+    {
+        var type = reader.GetFieldType(index);
+        return Nullable.GetUnderlyingType(type) ?? type;
+    }
+
+    internal static void ValidateColumnTypes(DataTableColumnTypes columnTypes)
+    {
+        if (columnTypes is not (DataTableColumnTypes.Text or DataTableColumnTypes.Schema))
+            throw new ArgumentOutOfRangeException(nameof(columnTypes), columnTypes, null);
     }
 
     public static DataTable ToDataTable(CsvDataReader reader, DataTableColumnTypes columnTypes)
     {
         if (columnTypes == DataTableColumnTypes.Text)
             return ToDataTable(reader);
-        if (columnTypes != DataTableColumnTypes.Schema)
-            throw new ArgumentOutOfRangeException(nameof(columnTypes), columnTypes, null);
+        ValidateColumnTypes(columnTypes);
 
         reader.AllowUndeclaredFields = true;
         var table = new DataTable();
@@ -75,6 +97,8 @@ internal static class DataReaderMaterializer
                 if (validateLayout && reader.GetName(index) != table.Columns[index].ColumnName)
                     throw new InvalidDataException($"A DataTable requires a stable name for column {index}.");
                 var useValue = useSchema || (hasRowNumber && index == 0);
+                if (validateLayout && useSchema && ColumnType(reader, index) != table.Columns[index].DataType)
+                    throw new InvalidDataException($"A schema-typed DataTable requires a stable type for column {index}.");
                 if (useValue)
                     row[index] = reader.IsDBNull(index) ? DBNull.Value : reader.GetValue(index) ?? DBNull.Value;
                 else
@@ -89,31 +113,37 @@ internal static class DataReaderMaterializer
     {
         ArgumentNullException.ThrowIfNull(reader);
         while (reader.Read())
+            yield return ReadDictionary(reader);
+    }
+
+    internal static IReadOnlyDictionary<string, object?> ReadDictionary(IDataRecord reader)
+    {
+        var row = new Dictionary<string, object?>(reader.FieldCount, StringComparer.Ordinal);
+        for (var index = 0; index < reader.FieldCount; index++)
         {
-            var row = new Dictionary<string, object?>(reader.FieldCount, StringComparer.Ordinal);
-            for (var index = 0; index < reader.FieldCount; index++)
-            {
-                var name = reader.GetName(index);
-                if (!row.TryAdd(name, ReadValue(reader, index)))
-                    throw new InvalidDataException($"Duplicate field name '{name}' cannot be materialized as a dictionary.");
-            }
-            yield return row;
+            var name = reader.GetName(index);
+            if (!row.TryAdd(name, ReadValue(reader, index)))
+                throw new InvalidDataException($"Duplicate field name '{name}' cannot be materialized as a dictionary.");
         }
+        return row;
     }
 
     public static IEnumerable<object?[]> ToObjectArrays(IDataReader reader)
     {
         ArgumentNullException.ThrowIfNull(reader);
         while (reader.Read())
-        {
-            var row = new object?[reader.FieldCount];
-            for (var index = 0; index < row.Length; index++)
-                row[index] = ReadValue(reader, index);
-            yield return row;
-        }
+            yield return ReadObjectArray(reader);
     }
 
-    private static object? ReadValue(IDataReader reader, int index)
+    internal static object?[] ReadObjectArray(IDataRecord reader)
+    {
+        var row = new object?[reader.FieldCount];
+        for (var index = 0; index < row.Length; index++)
+            row[index] = ReadValue(reader, index);
+        return row;
+    }
+
+    private static object? ReadValue(IDataRecord reader, int index)
     {
         if (reader.IsDBNull(index))
             return null;
@@ -125,15 +155,18 @@ internal static class DataReaderMaterializer
     {
         ArgumentNullException.ThrowIfNull(reader);
         while (reader.Read())
-        {
-            var values = new string?[reader.FieldCount];
-            for (var index = 0; index < reader.FieldCount; index++)
-                values[index] = ReadText(reader, index);
-            yield return values;
-        }
+            yield return ReadStringArray(reader);
     }
 
-    private static string? ReadText(IDataReader reader, int ordinal)
+    internal static string?[] ReadStringArray(IDataRecord reader)
+    {
+        var values = new string?[reader.FieldCount];
+        for (var index = 0; index < values.Length; index++)
+            values[index] = ReadText(reader, index);
+        return values;
+    }
+
+    private static string? ReadText(IDataRecord reader, int ordinal)
     {
         if (IsSourceNull(reader, ordinal))
             return null;
@@ -148,6 +181,6 @@ internal static class DataReaderMaterializer
         };
     }
 
-    private static bool IsSourceNull(IDataReader reader, int ordinal)
+    private static bool IsSourceNull(IDataRecord reader, int ordinal)
         => reader is ISourceNullRecord source ? source.IsSourceNull(ordinal) : reader.IsDBNull(ordinal);
 }

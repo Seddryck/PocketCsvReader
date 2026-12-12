@@ -78,6 +78,57 @@ public sealed class RowReaderContractTests
         Assert.That(opened, Is.False);
     }
 
+    [Test]
+    public async Task AsyncShapesMatchSyncValuesAndDisposeBoundInputOnEarlyExit()
+    {
+        const string input = "Id,Name\n007,Ada\n008,NA\n";
+        var csv = CreateReader();
+        var source = ReaderSource.Text(input);
+        await foreach (var row in csv.ToArrayStringAsync(source))
+        {
+            Assert.That(row, Is.EqualTo(new[] { "007", "Ada" }));
+            break;
+        }
+
+        await foreach (var row in csv.ToDictionariesAsync(source))
+        {
+            Assert.That(row["Id"], Is.EqualTo(7));
+            break;
+        }
+
+        await foreach (object row in csv.ToDynamicAsync(source))
+        {
+            Assert.That(((IDictionary<string, object?>)row)["Name"], Is.EqualTo("Ada"));
+            break;
+        }
+
+        var owned = new AsyncText(input);
+        var bound = CreateBuilder().From(ReaderSource.From(owned, leaveOpen: false)).Build();
+        using var cancellation = new CancellationTokenSource();
+        await using (var rows = bound.ToObjectArraysAsync().GetAsyncEnumerator(cancellation.Token))
+        {
+            Assert.That(await rows.MoveNextAsync(), Is.True);
+            var first = rows.Current;
+            Assert.That(await rows.MoveNextAsync(), Is.True);
+            Assert.That(rows.Current, Is.EqualTo(new object?[] { 8, null }));
+            Assert.That(first, Is.EqualTo(new object?[] { 7, "Ada" }));
+            Assert.That(owned.Disposed, Is.False);
+            cancellation.Cancel();
+            Assert.That(async () => await rows.MoveNextAsync(), Throws.InstanceOf<OperationCanceledException>());
+        }
+        Assert.That(owned.Disposed, Is.True);
+    }
+
+    [Test]
+    public void SchemaTableKeepsCsvHeaderAndTypesThroughTheSharedApi()
+    {
+        IRowReader csv = CreateBuilder().From(ReaderSource.Text("Id,Name\n")).Build();
+        using var table = csv.ToDataTable(DataTableColumnTypes.Schema);
+        Assert.That(table.Columns["Id"]!.DataType, Is.EqualTo(typeof(int)));
+        Assert.That(table.Columns["Name"]!.DataType, Is.EqualTo(typeof(string)));
+        Assert.That(table.Rows, Is.Empty);
+    }
+
     private static IRowReader CreateReader() => CreateBuilder().Build();
 
     private static CsvReaderBuilder CreateBuilder()
@@ -92,6 +143,8 @@ public sealed class RowReaderContractTests
     {
         private readonly StringReader _inner = new(contents);
 
+        public bool Disposed { get; private set; }
+
         public override int Read(char[] buffer, int index, int count) => throw new NotSupportedException();
         public override int Read(Span<char> buffer) => throw new NotSupportedException();
 
@@ -101,7 +154,10 @@ public sealed class RowReaderContractTests
         protected override void Dispose(bool disposing)
         {
             if (disposing)
+            {
+                Disposed = true;
                 _inner.Dispose();
+            }
             base.Dispose(disposing);
         }
     }
