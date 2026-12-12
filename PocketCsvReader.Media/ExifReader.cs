@@ -5,7 +5,7 @@ using MetadataDirectory = MetadataExtractor.Directory;
 namespace PocketCsvReader.Media;
 
 /// <summary>Creates forward-only readers over images whose extractors expose TIFF-framed EXIF.</summary>
-public sealed class ExifReader
+public sealed class ExifReader : ReaderWithSource
 {
     private readonly IExtractor[] _extractors;
     private readonly ExifColumn[] _columns;
@@ -40,6 +40,28 @@ public sealed class ExifReader
 
     /// <summary>Exposes EXIF rows from lazy stream factories, including <see cref="From.Glob"/>.</summary>
     public DbDataReader ToDbDataReader(IEnumerable<Func<Stream>> sources) => new DbDataReaderAdapter(ToDataReader(sources));
+
+    public IAsyncDataReader ToDataReader(ReaderSource source)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        source.Validate(nameof(ExifReader), allowsText: false, useAsync: true);
+        return new ExifDataReader(null, _extractors, _columns, _ordinals, source);
+    }
+
+    public IAsyncDataReader ToDataReader() => ToDataReader(BoundSource);
+
+    public DbDataReader ToDbDataReader(ReaderSource source) => new DbDataReaderAdapter(ToDataReader(source));
+
+    public DbDataReader ToDbDataReader() => ToDbDataReader(BoundSource);
+
+    public IReadOnlyList<ExifTagInfo> ReadTags(ReaderSource source)
+        => ReaderSourceOperations.Open(source, nameof(ExifReader), stream =>
+        {
+            using (stream)
+                return ReadTags(stream);
+        });
+
+    public IReadOnlyList<ExifTagInfo> ReadTags() => ReadTags(BoundSource);
 
     /// <summary>Lists the directory identifiers and numeric tag IDs exposed for one image.</summary>
     /// <remarks>Uses the configured extractors and leaves the caller's source open.</remarks>

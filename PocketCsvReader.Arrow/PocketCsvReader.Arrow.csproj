@@ -7,6 +7,10 @@
   </PropertyGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="PocketCsvReader.Benchmark" />
+    <InternalsVisibleTo Include="PocketCsvReader.Avro" />
+    <InternalsVisibleTo Include="PocketCsvReader.Parquet" />
+    <InternalsVisibleTo Include="PocketCsvReader.Arrow.ColumnarJson" />
+    <InternalsVisibleTo Include="PocketCsvReader.Arrow.NetCdf" />
     <PackageReference Include="Apache.Arrow" Version="23.0.0" />
   </ItemGroup>
   <ItemGroup>

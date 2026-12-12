@@ -22,9 +22,19 @@ public static partial class From
         ArgumentException.ThrowIfNullOrWhiteSpace(root);
         var directory = new DirectoryInfo(Path.GetFullPath(root));
         var glob = new PathGlob(pattern);
-        return FindFiles(directory, glob)
+        return new GlobFactories(FindFiles(directory, glob)
             .OrderBy(file => file.RelativePath, StringComparer.Ordinal)
-            .Select<(string RelativePath, string FullPath), Func<Stream>>(file => () => File.OpenRead(file.FullPath));
+            .Select(file => file.FullPath));
+    }
+
+    internal sealed class GlobFactories(IEnumerable<string> paths) : IEnumerable<Func<Stream>>
+    {
+        internal IEnumerable<string> Paths { get; } = paths;
+
+        public IEnumerator<Func<Stream>> GetEnumerator()
+            => Paths.Select<string, Func<Stream>>(path => () => File.OpenRead(path)).GetEnumerator();
+
+        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
     }
 
     private static IEnumerable<(string RelativePath, string FullPath)> FindFiles(DirectoryInfo root, PathGlob glob)

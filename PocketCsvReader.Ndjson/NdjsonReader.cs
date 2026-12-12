@@ -39,6 +39,11 @@ public class NdjsonReader : FlatFileReader<NdjsonProfile, NdjsonDataReader>
     protected override NdjsonDataReader CreateDataReader(Stream stream)
         => new(stream, Profile);
 
+    protected override bool SupportsDecodedInput => true;
+
+    protected override NdjsonDataReader CreateDataReader(TextReader reader, bool leaveOpen)
+        => new(reader, Profile, leaveOpen);
+
     protected void RaiseProgressStatus(string status)
         => ProgressStatusChanged?.Invoke(this, new ProgressStatusEventArgs(status));
 

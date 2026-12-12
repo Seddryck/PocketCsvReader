@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.Data;
 
 namespace PocketCsvReader;
-public class CsvBatchDataReader : IAsyncDataReader, IFieldValueReader, ISourceNullRecord
+public class CsvBatchDataReader : IAsyncDataReader, IFieldValueReader, ISourceNullRecord, IReaderSourceInfo
 {
     private readonly bool _allStreamsOpen = false;
     private IEnumerator<Func<Stream>> Streams { get; } = null!;
@@ -11,6 +11,10 @@ public class CsvBatchDataReader : IAsyncDataReader, IFieldValueReader, ISourceNu
     private readonly bool _supportsSyncRead;
     private IEnumerator<Func<CancellationToken, ValueTask<ReaderInput>>>? _ownedFactories;
     private Func<CancellationToken, ValueTask<ReaderInput?>>? _nextAsyncInput;
+    private Func<bool, CancellationToken, ValueTask<ReaderInput?>>? _nextSourceInput;
+    private Action? _disposeSource;
+    private Action? _rejectSyncSourceRead;
+    private ReaderSourceInfo? _currentInput;
     private Stream? _currentStream;
     private CsvProfile Profile { get; }
     private readonly RecordWindow? _window;
@@ -38,7 +42,7 @@ public class CsvBatchDataReader : IAsyncDataReader, IFieldValueReader, ISourceNu
                 return null;
 
             var inputIndex = fileCount - 1;
-            return new(inputIndex, _filenames?[inputIndex],
+            return new(inputIndex, _currentInput?.Path ?? _filenames?[inputIndex],
                 current.CurrentSourceRecordNumber ?? current.RowCount, current.CurrentPosition);
         }
     }
@@ -46,6 +50,8 @@ public class CsvBatchDataReader : IAsyncDataReader, IFieldValueReader, ISourceNu
     /// <summary>Gets the parser position of the current row when tracking is enabled.</summary>
     /// <value>The current record start, when available.</value>
     public RecordPosition? CurrentPosition => CurrentSource?.Position;
+    public ReaderSourceInfo? CurrentInput => _hasCurrentSource && !_isClosed ? _currentInput : null;
+
     internal CsvParallelBatch? ParallelBatch => _parallel;
     internal bool HasRowNumber => Profile.RowNumber is not null;
 
@@ -162,8 +168,42 @@ public class CsvBatchDataReader : IAsyncDataReader, IFieldValueReader, ISourceNu
         => new(openers.Select<Func<ReaderInput>, Func<CancellationToken, ValueTask<ReaderInput>>>(
             open => _ => ValueTask.FromResult(open())), profile, supportsSyncRead: true);
 
+    internal static CsvBatchDataReader FromSource(ReaderSource source, CsvProfile profile, string readerName)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        bool allowsText = profile.Extractors.Count == 0;
+        source.Validate(readerName, allowsText, useAsync: true);
+
+        var reader = new CsvBatchDataReader(profile, supportsSyncRead: true)
+        {
+            _rejectSyncSourceRead = source.RejectSynchronousRead(readerName)
+        };
+        ReaderSource.Cursor? inputs = null;
+        if (reader._window?.IsComplete != true)
+        {
+            reader._nextSourceInput = OpenNext;
+            reader._disposeSource = () => inputs?.Dispose();
+        }
+        return reader;
+
+        async ValueTask<ReaderInput?> OpenNext(bool useAsync, CancellationToken token)
+        {
+            inputs ??= source.Discover();
+            if (await inputs.Next(useAsync, readerName, token).ConfigureAwait(false) is not { } input)
+                return null;
+
+            input.Validate(readerName, allowsText, useAsync);
+            var info = new ReaderSourceInfo(input.Path, input.Partition);
+            if (input.OpenText is { } openText)
+                return new(null, OpenedReader: new CsvDataReader(openText(), reader.Profile, input.LeaveTextOpen),
+                    Source: info);
+            return new(await input.OpenBytes(readerName, useAsync, seekable: false, token).ConfigureAwait(false),
+                Source: info);
+        }
+    }
+
     internal readonly record struct ReaderInput(Stream? Stream, Func<Stream, CsvDataReader>? CreateReader = null,
-        int? SkippedRows = null);
+        int? SkippedRows = null, CsvDataReader? OpenedReader = null, ReaderSourceInfo? Source = null);
 
     private void MoveNext()
     {
@@ -205,6 +245,7 @@ public class CsvBatchDataReader : IAsyncDataReader, IFieldValueReader, ISourceNu
 
             if (_usesOwnedFactories)
             {
+                _rejectSyncSourceRead?.Invoke();
                 if (!_supportsSyncRead)
                     throw new NotSupportedException("Batch readers with asynchronous inputs require ReadAsync.");
                 return _hasCurrentSource = ReadFromDeferredFactories();
@@ -268,12 +309,12 @@ public class CsvBatchDataReader : IAsyncDataReader, IFieldValueReader, ISourceNu
     {
         try
         {
-            while (_ownedFactories is { } factories)
+            while (_ownedFactories is not null || _nextSourceInput is not null)
             {
                 if (Current is not null && Current.Read())
                     return true;
 
-                if (!MoveNextFromDeferredFactories(factories))
+                if (!MoveNextFromDeferredFactories(_ownedFactories))
                     return false;
             }
             return false;
@@ -298,19 +339,30 @@ public class CsvBatchDataReader : IAsyncDataReader, IFieldValueReader, ISourceNu
         }
     }
 
-    private bool MoveNextFromDeferredFactories(IEnumerator<Func<CancellationToken, ValueTask<ReaderInput>>> factories)
+    private bool MoveNextFromDeferredFactories(IEnumerator<Func<CancellationToken, ValueTask<ReaderInput>>>? factories)
     {
         var fields = Current?.SourceHeaders;
         var rowNumber = Current?.BatchRowNumber ?? 0;
         DisposeOwnedInput();
 
-        while (_window?.IsComplete != true && factories.MoveNext())
+        while (_window?.IsComplete != true)
         {
-            var acquisition = factories.Current(CancellationToken.None);
-            if (!acquisition.IsCompletedSuccessfully)
-                throw new InvalidOperationException("A deferred synchronous factory must complete synchronously.");
-
-            var input = acquisition.Result;
+            ReaderInput input;
+            if (_nextSourceInput is { } next)
+            {
+                if (next(false, default).GetAwaiter().GetResult() is not { } acquired)
+                    break;
+                input = acquired;
+            }
+            else
+            {
+                if (factories?.MoveNext() != true)
+                    break;
+                var acquisition = factories.Current(CancellationToken.None);
+                if (!acquisition.IsCompletedSuccessfully)
+                    throw new InvalidOperationException("A deferred synchronous factory must complete synchronously.");
+                input = acquisition.Result;
+            }
             if (input.SkippedRows is int skipped)
             {
                 if (HasRowNumber)
@@ -319,7 +371,7 @@ public class CsvBatchDataReader : IAsyncDataReader, IFieldValueReader, ISourceNu
             }
 
             _currentStream = input.Stream;
-            SetOwnedCurrent(fields, rowNumber, input.CreateReader);
+            SetOwnedCurrent(fields, rowNumber, input);
             return true;
         }
 
@@ -331,7 +383,7 @@ public class CsvBatchDataReader : IAsyncDataReader, IFieldValueReader, ISourceNu
     {
         try
         {
-            while (_ownedFactories is not null || _nextAsyncInput is not null)
+            while (_ownedFactories is not null || _nextAsyncInput is not null || _nextSourceInput is not null)
             {
                 if (Current is not null && await Current.ReadAsync(cancellationToken).ConfigureAwait(false))
                     return true;
@@ -372,9 +424,11 @@ public class CsvBatchDataReader : IAsyncDataReader, IFieldValueReader, ISourceNu
         {
             ObjectDisposedException.ThrowIf(_isClosed, this);
             cancellationToken.ThrowIfCancellationRequested();
-            var input = _nextAsyncInput is { } next
-                ? await next(cancellationToken).ConfigureAwait(false)
-                : await OpenNextFactoryAsync(cancellationToken).ConfigureAwait(false);
+            var input = _nextSourceInput is { } sourceNext
+                ? await sourceNext(true, cancellationToken).ConfigureAwait(false)
+                : _nextAsyncInput is { } next
+                    ? await next(cancellationToken).ConfigureAwait(false)
+                    : await OpenNextFactoryAsync(cancellationToken).ConfigureAwait(false);
             if (input is not { } acquired)
             {
                 DisposeOwnedFactories();
@@ -388,9 +442,10 @@ public class CsvBatchDataReader : IAsyncDataReader, IFieldValueReader, ISourceNu
             }
 
             _currentStream = acquired.Stream;
+            Current = acquired.OpenedReader;
             cancellationToken.ThrowIfCancellationRequested();
             ObjectDisposedException.ThrowIf(_isClosed, this);
-            SetOwnedCurrent(fields, rowNumber, acquired.CreateReader);
+            SetOwnedCurrent(fields, rowNumber, acquired);
             return true;
         }
     }
@@ -406,14 +461,20 @@ public class CsvBatchDataReader : IAsyncDataReader, IFieldValueReader, ISourceNu
         return await open(cancellationToken).ConfigureAwait(false);
     }
 
-    private void SetOwnedCurrent(string[]? fields, int rowNumber, Func<Stream, CsvDataReader>? createReader)
+    private void SetOwnedCurrent(string[]? fields, int rowNumber, ReaderInput input)
     {
-        var stream = _currentStream ?? throw new InvalidOperationException("A stream factory returned null.");
-        if (!stream.CanRead)
-            throw new InvalidOperationException("A stream factory returned an unreadable stream.");
+        if (input.OpenedReader is { } opened)
+            Current = opened;
+        else
+        {
+            var stream = _currentStream ?? throw new InvalidOperationException("A stream factory returned null.");
+            if (!stream.CanRead)
+                throw new InvalidOperationException("A stream factory returned an unreadable stream.");
+            Current = input.CreateReader?.Invoke(stream) ?? new CsvDataReader(stream, Profile, leaveOpen: true);
+        }
 
         fileCount++;
-        Current = createReader?.Invoke(stream) ?? new CsvDataReader(stream, Profile, leaveOpen: true);
+        _currentInput = input.Source;
         Current.CurrentRowNumber = rowNumber;
         Current.Window = _window;
         if (fields is not null && Profile.Dialect.Header && !Profile.Dialect.HeaderRepeat)
@@ -471,7 +532,11 @@ public class CsvBatchDataReader : IAsyncDataReader, IFieldValueReader, ISourceNu
         var factories = _ownedFactories;
         _ownedFactories = null;
         _nextAsyncInput = null;
-        factories?.Dispose();
+        _nextSourceInput = null;
+        var disposeSource = _disposeSource;
+        _disposeSource = null;
+        try { factories?.Dispose(); }
+        finally { disposeSource?.Invoke(); }
     }
 
     private async ValueTask DisposeOwnedBatchAsync()

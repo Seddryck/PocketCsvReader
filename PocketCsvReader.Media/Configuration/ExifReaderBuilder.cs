@@ -1,3 +1,5 @@
+using PocketCsvReader.Configuration;
+
 namespace PocketCsvReader.Media.Configuration;
 
 /// <summary>Configures an explicit extraction pipeline and an ordered EXIF projection.</summary>
@@ -34,6 +36,9 @@ public sealed class ExifReaderBuilder
         => WithTag<T>(new ExifTag(directory, tagId, directoryOccurrence), columnName);
 
     /// <summary>Creates a reader with an immutable snapshot of the configured stages and columns.</summary>
+    public SourceBoundReaderBuilder<ExifReader> From(ReaderSource source)
+        => new(Build, source);
+
     public ExifReader Build()
     {
         if (_extractors.Count == 0)

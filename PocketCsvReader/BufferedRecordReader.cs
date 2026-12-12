@@ -24,7 +24,7 @@ internal sealed class BufferedRecordReader : IDisposable
 {
     private const int BoundaryBatchSize = 128;
 
-    private readonly StreamReader _reader;
+    private readonly TextReader _reader;
     private readonly PositionTracker? _tracker;
     private readonly int _bufferSize;
     private readonly ArrayPool<char> _pool;
@@ -47,7 +47,7 @@ internal sealed class BufferedRecordReader : IDisposable
 
     public long Position { get; private set; }
 
-    public BufferedRecordReader(StreamReader reader, int bufferSize, ArrayPool<char>? pool = null, PositionTracker? tracker = null)
+    public BufferedRecordReader(TextReader reader, int bufferSize, ArrayPool<char>? pool = null, PositionTracker? tracker = null)
     {
         ArgumentNullException.ThrowIfNull(reader);
         if (bufferSize <= 0)

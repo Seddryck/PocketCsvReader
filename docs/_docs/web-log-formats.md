@@ -4,6 +4,8 @@ subtitle: Read Common, Combined, and W3C Extended Log Format files
 tags: [usage]
 ---
 
+See [Input sources](../input-sources/) for supported inputs, source binding, and ownership.
+
 ## Complete Common Log example
 
 Install `PocketCsvReader.WebLogs`. This input is one Common Log Format request; the response status is converted only when requested.

@@ -25,6 +25,11 @@ public class JsonReader : FlatFileReader<JsonProfile, JsonDataReader>
     protected override JsonDataReader CreateDataReader(Stream stream)
         => new(stream, Profile);
 
+    protected override bool SupportsDecodedInput => true;
+
+    protected override JsonDataReader CreateDataReader(TextReader reader, bool leaveOpen)
+        => new(reader, Profile, leaveOpen);
+
     private static JsonProfile WithBufferSize(JsonProfile profile, int bufferSize)
     {
         ArgumentNullException.ThrowIfNull(profile);

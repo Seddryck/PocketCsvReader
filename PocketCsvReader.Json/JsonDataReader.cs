@@ -10,6 +10,13 @@ public class JsonDataReader : LabeledDataReader<JsonProfile>
         : base(stream, profile, StringMapper.ForLabeledValues(profile.ParserOptimizations))
     { }
 
+    internal JsonDataReader(TextReader reader, JsonProfile profile, bool leaveOpen)
+        : base(reader, profile, StringMapper.ForLabeledValues(profile.ParserOptimizations), leaveOpen)
+    { }
+
+    protected override IRecordSource<JsonProfile> CreateTextRecordSource(TextReader reader, JsonProfile profile)
+        => new JsonRecordSource(reader, profile);
+
     protected override IRecordSource<JsonProfile> CreateRecordSource(StreamReader reader, JsonProfile profile)
         => new JsonRecordSource(reader, profile);
 

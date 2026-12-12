@@ -41,6 +41,9 @@ public sealed class FixedWidthReaderBuilder : ReaderBuilder<FixedWidthReaderBuil
     protected override ParserOptimizationOptions NormalizeParserOptimizations(ParserOptimizationOptions options)
         => options with { RowCountAtStart = false };
 
+    public SourceBoundReaderBuilder<FixedWidthReader> From(ReaderSource source)
+        => BindSource(Build, source);
+
     public FixedWidthReader Build()
     {
         var descriptor = new FixedWidthDescriptor(

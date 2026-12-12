@@ -9,7 +9,7 @@ namespace PocketCsvReader.Arrow.ColumnarJson;
 /// The fixture schema precedes the batches. File streams are owned by the returned Arrow
 /// stream. A supplied stream is left open by default. The caller owns each returned batch.
 /// </remarks>
-public sealed class ArrowIntegrationJsonReader(bool leaveOpen = true) : IArrowStreamSource, ILazyArrowRecordSource
+public sealed partial class ArrowIntegrationJsonReader(bool leaveOpen = true) : IArrowStreamSource, ILazyArrowRecordSource
 {
     /// <inheritdoc />
     public IArrowArrayStream ToArrowStream(string filename)
@@ -50,9 +50,16 @@ public sealed class ArrowIntegrationJsonReader(bool leaveOpen = true) : IArrowSt
     public ValueTask<IArrowRecordStream> ToLazyArrowStreamAsync(Stream stream, CancellationToken cancellationToken = default)
         => new FixtureStream(stream, leaveOpen, true).OpenLazyAsync(cancellationToken);
 
-    private sealed class FixtureStream(Stream stream, bool leaveOpen, bool asynchronous, SharedJsonFile? file = null)
-        : JsonBatchStream(stream, leaveOpen, asynchronous, file: file)
+    private sealed class FixtureStream : JsonBatchStream
     {
+        internal FixtureStream(Stream stream, bool leaveOpen, bool asynchronous, SharedJsonFile? file = null)
+            : base(stream, leaveOpen, asynchronous, file: file)
+        { }
+
+        internal FixtureStream(TextReader reader, bool leaveOpen, bool asynchronous)
+            : base(new BufferedJsonInput(reader, leaveOpen, asynchronous), asynchronous)
+        { }
+
         private readonly HashSet<string> _properties = new(StringComparer.Ordinal);
         private bool _insideBatches;
         private bool _hasBatch;

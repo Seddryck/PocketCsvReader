@@ -5,6 +5,27 @@ namespace PocketCsvReader.Arrow;
 /// <summary>Converts multiple CSV inputs into Arrow batches using the CSV reader's batch configuration.</summary>
 public static class CsvArrowReaderExtensions
 {
+    public static IEnumerable<CsvArrowBatch> ToArrowBatches(this CsvReader reader, ReaderSource source,
+        ArrowOptions? options = null)
+    {
+        reader.ValidateSource(source, useAsync: false);
+        return Read(() => reader.ToDataReader(source), options ?? ArrowOptions.Default);
+    }
+
+    public static IEnumerable<CsvArrowBatch> ToArrowBatches(this CsvReader reader, ArrowOptions? options = null)
+        => reader.ToArrowBatches(reader.BoundSource, options);
+
+    public static IAsyncEnumerable<CsvArrowBatch> ToArrowBatchesAsync(this CsvReader reader, ReaderSource source,
+        ArrowOptions? options = null, CancellationToken cancellationToken = default)
+    {
+        reader.ValidateSource(source, useAsync: true);
+        return ReadAsync(() => reader.ToDataReader(source), options ?? ArrowOptions.Default, cancellationToken);
+    }
+
+    public static IAsyncEnumerable<CsvArrowBatch> ToArrowBatchesAsync(this CsvReader reader,
+        ArrowOptions? options = null, CancellationToken cancellationToken = default)
+        => reader.ToArrowBatchesAsync(reader.BoundSource, options, cancellationToken);
+
     public static IEnumerable<CsvArrowBatch> ToArrowBatches(this CsvReader source, string[] filenames,
         ArrowOptions? options = null)
         => Read(() => source.ToDataReader(filenames), options ?? ArrowOptions.Default);

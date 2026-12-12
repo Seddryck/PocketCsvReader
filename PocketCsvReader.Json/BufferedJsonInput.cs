@@ -5,7 +5,8 @@ namespace PocketCsvReader.Json;
 // Frames one value at a time. Each frame is borrowed until the next input operation.
 internal sealed class BufferedJsonInput : IDisposable
 {
-    private readonly StreamReader _text;
+    private readonly TextReader _text;
+    private readonly bool _ownsText;
     private readonly BufferedRecordReader _reader;
     private readonly JsonValueFramer _framer = new(allowComments: false, closeObject: true);
     private readonly bool _asynchronous;
@@ -16,11 +17,20 @@ internal sealed class BufferedJsonInput : IDisposable
     public BufferedJsonInput(Stream stream, bool leaveOpen, bool asynchronous, Encoding? encoding = null, long? byteOffset = null)
     {
         _text = new StreamReader(stream, encoding ?? new UTF8Encoding(false, true), encoding is null, 4096, leaveOpen);
+        _ownsText = true;
         _reader = new BufferedRecordReader(_text, 4096);
         _asynchronous = asynchronous;
         _positionEncoding = byteOffset.HasValue ? encoding : null;
         _delimiterBytes = _positionEncoding?.GetByteCount(" ") ?? 0;
         BytePosition = byteOffset.GetValueOrDefault();
+    }
+
+    public BufferedJsonInput(TextReader text, bool leaveOpen, bool asynchronous)
+    {
+        _text = text;
+        _ownsText = !leaveOpen;
+        _reader = new BufferedRecordReader(text, 4096);
+        _asynchronous = asynchronous;
     }
 
     public long Position => _reader.Position;
@@ -104,7 +114,8 @@ internal sealed class BufferedJsonInput : IDisposable
     public void Dispose()
     {
         _reader.Dispose();
-        _text.Dispose();
+        if (_ownsText)
+            _text.Dispose();
     }
 
     private ValueTask<int> TakeAsync(CancellationToken token)

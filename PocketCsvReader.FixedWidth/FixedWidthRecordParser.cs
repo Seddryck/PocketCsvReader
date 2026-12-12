@@ -6,7 +6,7 @@ namespace PocketCsvReader.FixedWidth;
 // Returned views borrow the input buffer or spill storage until the next read/disposal.
 internal sealed class FixedWidthRecordParser : IRecordSource<FixedWidthProfile>, IPositionSource, IFileHeaderSource
 {
-    private readonly StreamReader _reader;
+    private readonly TextReader _reader;
     private readonly PositionTracker? _position;
     PositionTracker? IPositionSource.Tracker => _position;
     public RecordPosition? CurrentPosition => _position?.CurrentPosition;
@@ -26,7 +26,7 @@ internal sealed class FixedWidthRecordParser : IRecordSource<FixedWidthProfile>,
     public FixedWidthProfile Profile { get; }
     internal string[]? Header { get; private set; }
 
-    public FixedWidthRecordParser(StreamReader reader, FixedWidthProfile profile)
+    public FixedWidthRecordParser(TextReader reader, FixedWidthProfile profile)
     {
         _reader = reader;
         Profile = profile;

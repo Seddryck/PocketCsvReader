@@ -7,6 +7,20 @@ namespace PocketCsvReader.Media.Testing;
 
 public sealed class ExifReaderTests
 {
+    [Test]
+    public async Task ReaderSourceTests_BoundExifReaderAwaitsAByteOpener()
+    {
+        using var image = new MemoryStream(Jpeg("Pocket Camera"));
+        var source = ReaderSource.From(_ => ValueTask.FromResult<Stream>(image));
+        var bound = Builder().WithTag<string>(ExifTag.Model, "Camera").From(source).Build();
+        await using var rows = bound.ToDataReader();
+        var error = Assert.Throws<ReaderSourceNotSupportedException>(() => rows.Read());
+        Assert.That(error!.Reason, Is.EqualTo(ReaderSourceRejection.RequiresAsync));
+        Assert.That(await rows.ReadAsync(), Is.True);
+        Assert.That(rows["Camera"], Is.EqualTo("Pocket Camera"));
+        Assert.That(image.CanRead, Is.False);
+    }
+
     [TestCase(true)]
     [TestCase(false)]
     public void NamedAndNumericSelectorsExposeTheSameOrderedTypedValues(bool useNamedTags)

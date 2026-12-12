@@ -34,6 +34,15 @@ public sealed class NetCdfCdlReaderTests
         """;
 
     [Test]
+    public async Task ReaderSourceTests_ReadsDecodedCdlThroughTheSameParser()
+    {
+        using var stream = await new NetCdfCdlReader().ToArrowStreamAsync(ReaderSource.Text(Weather));
+        using var batch = (await stream.ReadNextRecordBatchAsync())!;
+        Assert.That(batch.Length, Is.EqualTo(4));
+        Assert.That(batch.Schema.FieldsList[0].Name, Is.EqualTo("time"));
+    }
+
+    [Test]
     public void FlattensAndBroadcastsAcrossBatchBoundaries()
     {
         using var input = Input(Weather);

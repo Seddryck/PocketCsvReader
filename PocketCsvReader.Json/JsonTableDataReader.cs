@@ -31,6 +31,15 @@ public sealed class JsonTableDataReader : BaseDataReader<JsonProfile>
     public override int FieldCount
         => Fields?.Length ?? throw new InvalidOperationException("The JSON table header has not been read.");
 
+    internal JsonTableDataReader(TextReader reader, JsonProfile profile, bool leaveOpen, string[]? columnNames)
+        : base(reader, ValidateProfile(profile), new StringMapper(profile.ParserOptimizations.PoolString), leaveOpen)
+    {
+        Fields = columnNames?.ToArray();
+    }
+
+    protected override IRecordSource<JsonProfile> CreateTextRecordSource(TextReader reader, JsonProfile profile)
+        => new JsonRecordSource(reader, profile, table: true, tableWidth: Fields?.Length);
+
     protected override IRecordSource<JsonProfile> CreateRecordSource(StreamReader reader, JsonProfile profile)
         => new JsonRecordSource(reader, profile, table: true, tableWidth: Fields?.Length);
 

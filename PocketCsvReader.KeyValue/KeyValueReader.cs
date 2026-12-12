@@ -19,4 +19,9 @@ public sealed class KeyValueReader : FlatFileReader<KeyValueProfile, KeyValueDat
 
     protected override KeyValueDataReader CreateDataReader(Stream stream)
         => new(stream, Profile);
+
+    protected override bool SupportsDecodedInput => true;
+
+    protected override KeyValueDataReader CreateDataReader(TextReader reader, bool leaveOpen)
+        => new(reader, Profile, leaveOpen);
 }

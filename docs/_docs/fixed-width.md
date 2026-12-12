@@ -3,6 +3,8 @@ title: Fixed-width files
 tags: [quick-start, fixed-width]
 ---
 
+See [Input sources](../input-sources/) for supported inputs, source binding, and ownership.
+
 Install the `PocketCsvReader.FixedWidth` package to process text records whose fields occupy fixed character positions. Define each field with a zero-based offset and a positive width, then build a `FixedWidthReader`:
 
 ```bash

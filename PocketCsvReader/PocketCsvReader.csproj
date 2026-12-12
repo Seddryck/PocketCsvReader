@@ -9,6 +9,9 @@
   <ItemGroup>
     <InternalsVisibleTo Include="PocketCsvReader.Chrononuensis" />
     <InternalsVisibleTo Include="PocketCsvReader.Arrow" />
+    <InternalsVisibleTo Include="PocketCsvReader.Arrow.ColumnarJson" />
+    <InternalsVisibleTo Include="PocketCsvReader.Arrow.NetCdf" />
+    <InternalsVisibleTo Include="PocketCsvReader.Media" />
     <InternalsVisibleTo Include="PocketCsvReader.Avro" />
     <InternalsVisibleTo Include="PocketCsvReader.Extractors" />
     <InternalsVisibleTo Include="PocketCsvReader.Benchmark" />

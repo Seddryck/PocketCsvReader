@@ -3,6 +3,8 @@ title: Read partitioned files
 tags: [usage]
 ---
 
+See [Input sources](../input-sources/) for supported inputs, source binding, and ownership.
+
 Use a partition query when file paths or metadata tell you which rows an entire file contains. Partition metadata describes every row in a file and stays separate from the columns read from that file.
 
 ## Query NDJSON and other flat-file formats

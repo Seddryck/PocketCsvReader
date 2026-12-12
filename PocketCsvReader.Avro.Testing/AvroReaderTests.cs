@@ -20,6 +20,17 @@ public class AvroReaderTests
         """;
 
     [Test]
+    public void ReaderSourceTests_AvroAcceptsAForwardOnlyFactory()
+    {
+        using var input = new ChunkedInput(CreateFile(2), 7);
+        var source = ReaderSource.From(() => input);
+        var reader = new AvroReader();
+        using var rows = reader.ToDataReader(source, ["id"]);
+        Assert.That(rows.Read(), Is.True);
+        Assert.That(rows.GetInt64(0), Is.EqualTo(0));
+    }
+
+    [Test]
     public void ReadSchemaUsesTheWriterSchemaOnForwardOnlyInput()
     {
         using var input = new ChunkedInput(CreateFile(0), 7);

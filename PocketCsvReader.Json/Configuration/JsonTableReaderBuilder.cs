@@ -54,6 +54,9 @@ public sealed class JsonTableReaderBuilder : ReaderBuilder<JsonTableReaderBuilde
     /// <summary>Builds a JSON table reader with the configured header mode and reader settings.</summary>
     /// <exception cref="InvalidOperationException">Both header modes were selected.</exception>
     /// <exception cref="ArgumentException">A supplied column name is null or duplicated.</exception>
+    public SourceBoundReaderBuilder<JsonTableReader> From(ReaderSource source)
+        => BindSource(Build, source);
+
     public JsonTableReader Build()
     {
         if (_headerRow && _columnNames is not null)

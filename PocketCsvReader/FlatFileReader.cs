@@ -3,7 +3,7 @@ using System.Data.Common;
 
 namespace PocketCsvReader;
 
-public abstract class FlatFileReader<TProfile, TDataReader>
+public abstract partial class FlatFileReader<TProfile, TDataReader> : ReaderWithSource
     where TProfile : IProfile
     where TDataReader : IDataReader
 {

@@ -13,6 +13,13 @@ public sealed class KeyValueDataReader : LabeledDataReader<KeyValueProfile>
 
     protected override bool CacheInferredFieldParsers => Profile.StableFieldLayout;
 
+    internal KeyValueDataReader(TextReader reader, KeyValueProfile profile, bool leaveOpen)
+        : base(reader, profile, new StringMapper(profile.ParserOptimizations.PoolString), leaveOpen)
+    { }
+
+    protected override IRecordSource<KeyValueProfile> CreateTextRecordSource(TextReader reader, KeyValueProfile profile)
+        => new KeyValueRecordSource(reader, profile);
+
     protected override IRecordSource<KeyValueProfile> CreateRecordSource(StreamReader reader, KeyValueProfile profile)
         => new KeyValueRecordSource(reader, profile);
 }

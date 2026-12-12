@@ -20,11 +20,25 @@ public abstract class WebLogReader : FlatFileReader<WebLogProfile, WebLogDataRea
     protected override WebLogDataReader CreateDataReader(Stream stream)
         => new(stream, Profile);
 
+    protected override bool SupportsDecodedInput => true;
+
+    protected override WebLogDataReader CreateDataReader(TextReader reader, bool leaveOpen)
+        => new(reader, Profile, leaveOpen);
+
     public IEnumerable<T> To<T>(string filename, Func<WebLogDataReader, T>? mapper = null)
         => ReadObjects(OpenRead(filename), mapper);
 
     public IEnumerable<T> To<T>(Stream stream, Func<WebLogDataReader, T>? mapper = null)
         => ReadObjects(stream, mapper);
+
+    public IEnumerable<T> To<T>(ReaderSource source, Func<WebLogDataReader, T>? mapper = null)
+    {
+        ConstructorInfo? constructor = null;
+        return MapSourceRows(source, mapper ??
+            (record => InvokeConstructor<T>(constructor ??= ResolveConstructor<T>(record.FieldCount), record)));
+    }
+
+    public IEnumerable<T> To<T>(Func<WebLogDataReader, T>? mapper = null) => To(BoundSource, mapper);
 
     private IEnumerable<T> ReadObjects<T>(Stream stream, Func<WebLogDataReader, T>? mapper)
     {

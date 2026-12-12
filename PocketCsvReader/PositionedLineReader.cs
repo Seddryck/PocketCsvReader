@@ -4,11 +4,11 @@ namespace PocketCsvReader;
 // so offsets remain exact for LF, CRLF, CR, and unterminated final lines.
 internal sealed class PositionedLineReader : IDisposable
 {
-    private readonly StreamReader _reader;
+    private readonly TextReader _reader;
     private readonly BufferedRecordReader? _cursor;
     public PositionTracker? Tracker { get; }
 
-    public PositionedLineReader(StreamReader reader, int bufferSize, bool trackPosition)
+    public PositionedLineReader(TextReader reader, int bufferSize, bool trackPosition)
     {
         _reader = reader;
         if (trackPosition)

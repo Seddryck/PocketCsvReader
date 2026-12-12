@@ -23,12 +23,13 @@ internal abstract class JsonBatchStream : IArrowArrayStream, IArrowRecordStream
 
     protected JsonBatchStream(
         Stream stream, bool leaveOpen, bool asynchronous, Schema? schema = null, SharedJsonFile? file = null)
-    {
-        Input = new BufferedJsonInput(stream, leaveOpen, asynchronous, file?.Encoding, file?.StartOffset);
-        SharedFile = file;
-        Asynchronous = asynchronous;
-        _schema = schema;
-    }
+        : this(new BufferedJsonInput(stream, leaveOpen, asynchronous, file?.Encoding, file?.StartOffset),
+            asynchronous, schema, file)
+    { }
+
+    protected JsonBatchStream(BufferedJsonInput input, bool asynchronous, Schema? schema = null,
+        SharedJsonFile? file = null)
+        => (Input, Asynchronous, _schema, SharedFile) = (input, asynchronous, schema, file);
 
     public static FileStream OpenFile(string filename, bool asynchronous)
     {

@@ -17,7 +17,7 @@ internal sealed class MarkdownRecordSource : IBorrowedRecordSource<MarkdownProfi
     public string[]? Header { get; private set; }
     public RecordPosition? CurrentPosition { get; private set; }
 
-    public MarkdownRecordSource(StreamReader reader, MarkdownProfile profile)
+    public MarkdownRecordSource(TextReader reader, MarkdownProfile profile)
     {
         Profile = profile;
         _reader = new(reader, profile.ParserOptimizations.BufferSize);

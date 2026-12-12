@@ -10,7 +10,7 @@ namespace PocketCsvReader.Arrow;
 /// Converts records produced by a <see cref="FlatFileReader{TProfile,TDataReader}"/>
 /// into bounded Apache Arrow record batches.
 /// </summary>
-public static class ArrowReaderExtensions
+public static partial class ArrowReaderExtensions
 {
     /// <summary>Opens a file as an Apache Arrow stream with its schema available immediately.</summary>
     /// <remarks>Disposing the Arrow stream releases the data reader. The caller owns each returned batch.</remarks>

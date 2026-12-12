@@ -41,7 +41,7 @@ internal sealed class WebLogRecordSource : IRecordSource<WebLogProfile>, IPositi
     public string[]? Fields { get; private set; }
     public IReadOnlyList<W3cDirective> Directives => _directives;
 
-    public WebLogRecordSource(StreamReader reader, WebLogProfile profile)
+    public WebLogRecordSource(TextReader reader, WebLogProfile profile)
     {
         _position = PositionTracker.ForTextReader(reader, profile.TrackPosition);
         _reader = new BufferedRecordReader(reader, profile.ParserOptimizations.BufferSize, tracker: _position);

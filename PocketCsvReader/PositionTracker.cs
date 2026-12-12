@@ -24,7 +24,7 @@ internal sealed class PositionTracker(PositionOffsetUnit unit = PositionOffsetUn
     private bool _startPreviousCr;
     private bool _previousHighSurrogate;
 
-    public static PositionTracker? ForTextReader(StreamReader reader, bool enabled)
+    public static PositionTracker? ForTextReader(TextReader reader, bool enabled)
         => reader is Utf8FileStreamReader { TrackByteOffsets: true }
             ? new(PositionOffsetUnit.Bytes, countUtf8: true)
             : enabled && reader is not Utf8FileStreamReader { Restarted: true } ? new() : null;

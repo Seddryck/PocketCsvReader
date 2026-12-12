@@ -19,7 +19,7 @@ internal sealed class KeyValueRecordSource : IBorrowedCharacterRecordSource<KeyV
 
     public KeyValueProfile Profile { get; }
 
-    public KeyValueRecordSource(StreamReader reader, KeyValueProfile profile)
+    public KeyValueRecordSource(TextReader reader, KeyValueProfile profile)
     {
         Profile = profile;
         if (profile.Projection is { } columns) _projection = new(columns);

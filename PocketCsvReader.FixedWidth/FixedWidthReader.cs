@@ -26,6 +26,11 @@ public sealed class FixedWidthReader : FlatFileReader<FixedWidthProfile, FixedWi
     protected override FixedWidthDataReader CreateDataReader(Stream stream)
         => new(stream, Profile);
 
+    protected override bool SupportsDecodedInput => true;
+
+    protected override FixedWidthDataReader CreateDataReader(TextReader reader, bool leaveOpen)
+        => new(reader, Profile, leaveOpen);
+
     /// <summary>Describes the configured columns without opening an input file.</summary>
     public SchemaResult ReadSchema()
         => SchemaResult.FromLayout(Profile.Descriptor.Fields.Select(field => field.Name), Profile.Schema, includeComputed: true);
@@ -35,6 +40,15 @@ public sealed class FixedWidthReader : FlatFileReader<FixedWidthProfile, FixedWi
 
     public IEnumerable<T> To<T>(Stream stream, Func<FixedWidthDataReader, T>? mapper = null)
         => ReadObjects(stream, mapper);
+
+    public IEnumerable<T> To<T>(ReaderSource source, Func<FixedWidthDataReader, T>? mapper = null)
+    {
+        ConstructorInfo? constructor = null;
+        return MapSourceRows(source, mapper ??
+            (record => InvokeConstructor<T>(constructor ??= ResolveConstructor<T>(record.FieldCount), record)));
+    }
+
+    public IEnumerable<T> To<T>(Func<FixedWidthDataReader, T>? mapper = null) => To(BoundSource, mapper);
 
     private IEnumerable<T> ReadObjects<T>(Stream stream, Func<FixedWidthDataReader, T>? mapper)
     {

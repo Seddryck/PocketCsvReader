@@ -61,6 +61,18 @@ public abstract partial class BaseDataReader<TProfile> : BaseDataRecord<TProfile
         _ownedTextReader = ownedTextReader;
     }
 
+    protected BaseDataReader(TextReader reader, TProfile profile, StringMapper stringMapper, bool leaveOpen)
+        : this(profile, stringMapper)
+    {
+        if (profile.Extractors.Count != 0)
+            throw new NotSupportedException("Extraction requires a binary stream.");
+        _createSuppliedSource = () => CreateTextRecordSource(reader, profile);
+        _ownedTextReader = leaveOpen ? null : reader;
+    }
+
+    protected virtual IRecordSource<TProfile> CreateTextRecordSource(TextReader reader, TProfile profile)
+        => throw new NotSupportedException("This data reader does not accept decoded input.");
+
     private BaseDataReader(TProfile profile, StringMapper stringMapper)
         : base(profile, stringMapper)
     {

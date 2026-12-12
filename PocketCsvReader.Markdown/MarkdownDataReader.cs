@@ -2,10 +2,20 @@ using PocketCsvReader.FieldParsing;
 
 namespace PocketCsvReader.Markdown;
 
-public sealed class MarkdownDataReader(Stream stream, MarkdownProfile profile)
-    : BaseDataReader<MarkdownProfile>(stream, profile, new StringMapper(profile.ParserOptimizations.PoolString))
+public sealed class MarkdownDataReader : BaseDataReader<MarkdownProfile>
 {
+    public MarkdownDataReader(Stream stream, MarkdownProfile profile)
+        : base(stream, profile, new StringMapper(profile.ParserOptimizations.PoolString))
+    { }
+
     public override int FieldCount => Fields?.Length ?? 0;
+
+    internal MarkdownDataReader(TextReader reader, MarkdownProfile profile, bool leaveOpen)
+        : base(reader, profile, new StringMapper(profile.ParserOptimizations.PoolString), leaveOpen)
+    { }
+
+    protected override IRecordSource<MarkdownProfile> CreateTextRecordSource(TextReader reader, MarkdownProfile profile)
+        => new MarkdownRecordSource(reader, profile);
 
     protected override IRecordSource<MarkdownProfile> CreateRecordSource(StreamReader reader, MarkdownProfile profile)
         => new MarkdownRecordSource(reader, profile);

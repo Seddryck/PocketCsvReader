@@ -3,6 +3,8 @@ title: Columnar JSON
 tags: [formats, arrow]
 ---
 
+See [Input sources](../input-sources/) for supported inputs, source binding, and ownership.
+
 Columnar JSON groups values by column. For example, `{"id":[1,2],"name":["Ada","Lin"]}` describes two rows. Use `PocketCsvReader.Arrow.ColumnarJson` to read these formats directly as Apache Arrow record batches. For arrays of row objects or one JSON value per line, see [JSON and JSONC](../json-and-ndjson/) or [NDJSON](../ndjson/).
 
 ```sh

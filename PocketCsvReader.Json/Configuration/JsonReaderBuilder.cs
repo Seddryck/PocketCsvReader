@@ -69,6 +69,9 @@ public class JsonReaderBuilder : ReaderBuilder<JsonReaderBuilder>
         return this;
     }
 
+    public SourceBoundReaderBuilder<JsonReader> From(ReaderSource source)
+        => BindSource(Build, source);
+
     public JsonReader Build()
         => new(new JsonProfile(
             BuildSchema(),

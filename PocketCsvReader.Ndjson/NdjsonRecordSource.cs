@@ -24,7 +24,7 @@ internal sealed class NdjsonRecordSource : IBorrowedCharacterRecordSource<Ndjson
 
     public NdjsonProfile Profile { get; }
 
-    public NdjsonRecordSource(StreamReader reader, NdjsonProfile profile)
+    public NdjsonRecordSource(TextReader reader, NdjsonProfile profile)
     {
         Profile = profile;
         _position = PositionTracker.ForTextReader(reader, profile.TrackPosition);

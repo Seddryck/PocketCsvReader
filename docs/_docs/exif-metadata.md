@@ -3,6 +3,8 @@ title: EXIF metadata
 tags: [quick-start, exif, media]
 ---
 
+See [Input sources](../input-sources/) for supported inputs, source binding, and ownership.
+
 `PocketCsvReader.Media` streams one typed data record per image. It supports .NET 8, 9, and 10. For JPEG input, install the media reader and the package containing the JPEG segment extractor.
 
 ```sh
