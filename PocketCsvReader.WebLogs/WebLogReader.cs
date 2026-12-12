@@ -52,9 +52,7 @@ public abstract class WebLogReader : FlatFileReader<WebLogProfile, WebLogDataRea
     }
 
     private static ConstructorInfo ResolveConstructor<T>(int fieldCount)
-        => typeof(T).GetConstructors(BindingFlags.Public | BindingFlags.Instance)
-            .SingleOrDefault(candidate => candidate.GetParameters().Length == fieldCount)
-            ?? throw new InvalidOperationException($"Type '{typeof(T).Name}' must expose one public constructor with {fieldCount} parameters.");
+        => RowConstructor<T>.Resolve(fieldCount);
 
     private static T InvokeConstructor<T>(ConstructorInfo constructor, WebLogDataReader reader)
     {

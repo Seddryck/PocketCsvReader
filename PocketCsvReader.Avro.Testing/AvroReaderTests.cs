@@ -20,6 +20,18 @@ public class AvroReaderTests
         """;
 
     [Test]
+    public void RowReaderContract_AvroFormatsNumbersAndBinaryValues()
+    {
+        IRowReader avro = new AvroReader();
+        var source = ReaderSource.From(CreateFile(2));
+
+        Assert.That(avro.ToArrayString(source).First(), Is.EqualTo(new[] { "0", null, "AwA=" }));
+        using var table = avro.ToDataTable(source);
+        Assert.That(table.Rows[1]["id"], Is.EqualTo("1"));
+        Assert.That(table.Rows[0]["text"], Is.SameAs(DBNull.Value));
+    }
+
+    [Test]
     public void ReaderSourceTests_AvroAcceptsAForwardOnlyFactory()
     {
         using var input = new ChunkedInput(CreateFile(2), 7);

@@ -1,4 +1,5 @@
 using System.Data;
+using System.Data.Common;
 using Apache.Arrow;
 using Apache.Arrow.Ipc;
 
@@ -8,20 +9,29 @@ internal sealed class FlatFileArrowStream : IArrowArrayStream
 {
     private readonly IDataReader _reader;
     private readonly IAsyncDataReader? _asyncReader;
+    private readonly DbDataReader? _dbReader;
     private readonly ArrowBatchLayout _layout;
+    private readonly (string Name, Type Type)[]? _columns;
     private readonly int _batchSize;
     private bool _hasPendingRow;
     private bool _finished;
     private bool _disposed;
     private int _readInProgress;
 
-    private FlatFileArrowStream(IDataReader reader, int batchSize, bool hasRow)
+    private FlatFileArrowStream(IDataReader reader, int batchSize, bool hasRow, bool validateLayout)
     {
         _reader = reader;
         _asyncReader = reader as IAsyncDataReader;
+        _dbReader = reader as DbDataReader;
         _batchSize = batchSize;
         _hasPendingRow = hasRow;
         _finished = !hasRow;
+        if (hasRow && validateLayout)
+        {
+            _columns = new (string Name, Type Type)[reader.FieldCount];
+            for (int ordinal = 0; ordinal < _columns.Length; ordinal++)
+                _columns[ordinal] = (reader.GetName(ordinal), reader.GetFieldType(ordinal));
+        }
         // CSV binds its output fields when it reads the header, even when there
         // is no current data record from which to get FieldCount.
         _layout = hasRow
@@ -31,11 +41,11 @@ internal sealed class FlatFileArrowStream : IArrowArrayStream
 
     public Schema Schema => _layout.Schema;
 
-    public static IArrowArrayStream Open(IDataReader reader, int batchSize)
+    public static FlatFileArrowStream Open(IDataReader reader, int batchSize, bool validateLayout = false)
     {
         try
         {
-            return new FlatFileArrowStream(reader, batchSize, reader.Read());
+            return new FlatFileArrowStream(reader, batchSize, reader.Read(), validateLayout);
         }
         catch
         {
@@ -45,9 +55,9 @@ internal sealed class FlatFileArrowStream : IArrowArrayStream
     }
 
     public static async ValueTask<IArrowArrayStream> OpenAsync(
-        IDataReader reader, int batchSize, CancellationToken cancellationToken)
+        IDataReader reader, int batchSize, CancellationToken cancellationToken, bool validateLayout = false)
     {
-        if (reader is not IAsyncDataReader asyncReader)
+        if (reader is not IAsyncDataReader && reader is not DbDataReader)
         {
             reader.Dispose();
             throw new NotSupportedException(
@@ -56,18 +66,29 @@ internal sealed class FlatFileArrowStream : IArrowArrayStream
 
         try
         {
-            var hasRow = await asyncReader.ReadAsync(cancellationToken).ConfigureAwait(false);
+            var hasRow = reader is IAsyncDataReader asyncReader
+                ? await asyncReader.ReadAsync(cancellationToken).ConfigureAwait(false)
+                : await ((DbDataReader)reader).ReadAsync(cancellationToken).ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
-            return new FlatFileArrowStream(reader, batchSize, hasRow);
+            return new FlatFileArrowStream(reader, batchSize, hasRow, validateLayout);
         }
         catch
         {
-            await asyncReader.DisposeAsync().ConfigureAwait(false);
+            if (reader is IAsyncDataReader asyncReader)
+                await asyncReader.DisposeAsync().ConfigureAwait(false);
+            else
+                await ((DbDataReader)reader).DisposeAsync().ConfigureAwait(false);
             throw;
         }
     }
 
-    public async ValueTask<RecordBatch?> ReadNextRecordBatchAsync(CancellationToken cancellationToken = default)
+    public ValueTask<RecordBatch?> ReadNextRecordBatchAsync(CancellationToken cancellationToken = default)
+        => ReadNextBatch(useAsync: true, cancellationToken);
+
+    internal RecordBatch? ReadNextRecordBatch()
+        => ReadNextBatch(useAsync: false, default).GetAwaiter().GetResult();
+
+    private async ValueTask<RecordBatch?> ReadNextBatch(bool useAsync, CancellationToken cancellationToken)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         cancellationToken.ThrowIfCancellationRequested();
@@ -83,12 +104,16 @@ internal sealed class FlatFileArrowStream : IArrowArrayStream
             while (batch.Length < _batchSize)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                if (!_hasPendingRow && !await ReadRowAsync(cancellationToken).ConfigureAwait(false))
+                if (!_hasPendingRow && !(useAsync
+                    ? await ReadRowAsync(cancellationToken).ConfigureAwait(false)
+                    : _reader.Read()))
                 {
                     _finished = true;
                     break;
                 }
 
+                if (_columns is { } columns)
+                    ValidateLayout(columns);
                 batch.Append(_reader);
                 _hasPendingRow = false;
             }
@@ -107,8 +132,26 @@ internal sealed class FlatFileArrowStream : IArrowArrayStream
         }
     }
 
+    private void ValidateLayout((string Name, Type Type)[] columns)
+    {
+        if (_reader.FieldCount != columns.Length)
+            throw new InvalidDataException("Arrow output requires the same column count throughout the input.");
+
+        for (int ordinal = 0; ordinal < columns.Length; ordinal++)
+        {
+            if (columns[ordinal] != (_reader.GetName(ordinal), _reader.GetFieldType(ordinal)))
+                throw new InvalidDataException($"Arrow output requires a stable name and type for column {ordinal}.");
+        }
+    }
+
     private ValueTask<bool> ReadRowAsync(CancellationToken cancellationToken)
-        => _asyncReader is null ? ValueTask.FromResult(_reader.Read()) : new(_asyncReader.ReadAsync(cancellationToken));
+    {
+        if (_asyncReader is not null)
+            return new(_asyncReader.ReadAsync(cancellationToken));
+        return _dbReader is { } dbReader
+            ? new(dbReader.ReadAsync(cancellationToken))
+            : ValueTask.FromResult(_reader.Read());
+    }
 
     public void Dispose()
     {

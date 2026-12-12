@@ -10,6 +10,21 @@ namespace PocketCsvReader.Parquet.Testing;
 public class ParquetReaderTests
 {
     [Test]
+    public async Task RowReaderContract_ParquetMapsNullableColumnsAndExposesArrow()
+    {
+        IRowReader parquet = new ParquetReader();
+        var source = ReaderSource.From(() => CreateFile());
+        Assert.That(parquet.To<ParquetRow>(source).First(), Is.EqualTo(new ParquetRow(1, "same", null)));
+
+        using var arrow = await parquet.ToArrowStreamAsync(source);
+        using var batch = (await arrow.ReadNextRecordBatchAsync())!;
+        Assert.That(((Int32Array)batch.Column(0)).GetValue(0), Is.EqualTo(1));
+        Assert.That(batch.Column(2).IsNull(0), Is.True);
+    }
+
+    public sealed record ParquetRow(int Id, string Name, int? Count);
+
+    [Test]
     public void ReadSchemaUsesTheFooterAndReportsRepeatedFields()
     {
         using var stream = new MemoryStream();
