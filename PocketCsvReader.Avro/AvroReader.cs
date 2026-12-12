@@ -12,11 +12,16 @@ public sealed partial class AvroReader : IArrowStreamSource
     private const int DataReaderBatchSize = 8_192;
 
     /// <summary>Opens an Avro file. Optional column names are case-sensitive and determine output order.</summary>
+    [Obsolete(LegacyReaderOverloads.File)]
     public AvroDataReader ToDataReader(string filename, IReadOnlyList<string>? columns = null)
         => new(ToArrowStream(filename, DataReaderBatchSize), columns);
 
     /// <summary>Opens an Avro stream. Optional column names are case-sensitive and determine output order.</summary>
+    [Obsolete(LegacyReaderOverloads.StreamWithPolicy)]
     public AvroDataReader ToDataReader(Stream stream, IReadOnlyList<string>? columns = null, bool leaveOpen = false)
+        => OpenDataReader(stream, columns, leaveOpen);
+
+    private AvroDataReader OpenDataReader(Stream stream, IReadOnlyList<string>? columns, bool leaveOpen = false)
         => new(ToArrowStream(stream, DataReaderBatchSize, leaveOpen), columns);
 
     /// <summary>Describes the supported scalar columns using the Avro writer schema.</summary>

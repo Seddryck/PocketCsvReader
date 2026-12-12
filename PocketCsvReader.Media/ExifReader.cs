@@ -21,6 +21,7 @@ public sealed class ExifReader : ReaderWithSource, IRowReader
     }
 
     /// <summary>Opens each path on demand as the reader advances.</summary>
+    [Obsolete(LegacyReaderOverloads.Files)]
     public IAsyncDataReader ToDataReader(IEnumerable<string> paths)
     {
         ArgumentNullException.ThrowIfNull(paths);
@@ -29,6 +30,7 @@ public sealed class ExifReader : ReaderWithSource, IRowReader
 
     /// <summary>Invokes each stream factory on demand and owns the returned stream.</summary>
     /// <remarks>Consume the current record before advancing. Each image stream closes before its row is returned.</remarks>
+    [Obsolete(LegacyReaderOverloads.Factories)]
     public IAsyncDataReader ToDataReader(IEnumerable<Func<Stream>> sources)
     {
         ArgumentNullException.ThrowIfNull(sources);
@@ -36,9 +38,11 @@ public sealed class ExifReader : ReaderWithSource, IRowReader
     }
 
     /// <summary>Exposes EXIF rows from paths through the standard database reader API.</summary>
+    [Obsolete(LegacyReaderOverloads.Files)]
     public DbDataReader ToDbDataReader(IEnumerable<string> paths) => new DbDataReaderAdapter(ToDataReader(paths));
 
     /// <summary>Exposes EXIF rows from lazy stream factories, including <see cref="From.Glob"/>.</summary>
+    [Obsolete(LegacyReaderOverloads.Factories)]
     public DbDataReader ToDbDataReader(IEnumerable<Func<Stream>> sources) => new DbDataReaderAdapter(ToDataReader(sources));
 
     public IAsyncDataReader ToDataReader(ReaderSource source)

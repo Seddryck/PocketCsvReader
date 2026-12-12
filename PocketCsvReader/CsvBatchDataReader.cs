@@ -383,21 +383,7 @@ public class CsvBatchDataReader : IAsyncDataReader, IFieldValueReader, ISourceNu
     {
         try
         {
-            while (_ownedFactories is not null || _nextAsyncInput is not null || _nextSourceInput is not null)
-            {
-                if (Current is not null && await Current.ReadAsync(cancellationToken).ConfigureAwait(false))
-                    return true;
-
-                if (_window?.IsComplete == true)
-                {
-                    await DisposeOwnedBatchAsync().ConfigureAwait(false);
-                    return false;
-                }
-
-                if (!await MoveNextFromOwnedFactoriesAsync(cancellationToken).ConfigureAwait(false))
-                    return false;
-            }
-            return false;
+            return await AdvanceOwnedBatchAsync(cancellationToken).ConfigureAwait(false);
         }
         catch
         {
@@ -412,6 +398,26 @@ public class CsvBatchDataReader : IAsyncDataReader, IFieldValueReader, ISourceNu
             }
             throw;
         }
+    }
+
+    private async ValueTask<bool> AdvanceOwnedBatchAsync(CancellationToken cancellationToken)
+    {
+        while (_ownedFactories is not null || _nextAsyncInput is not null || _nextSourceInput is not null)
+        {
+            if (Current is not null && await Current.ReadAsync(cancellationToken).ConfigureAwait(false))
+                return true;
+
+            if (_window?.IsComplete == true)
+            {
+                await DisposeOwnedBatchAsync().ConfigureAwait(false);
+                return false;
+            }
+
+            if (!await MoveNextFromOwnedFactoriesAsync(cancellationToken).ConfigureAwait(false))
+                return false;
+        }
+
+        return false;
     }
 
     private async ValueTask<bool> MoveNextFromOwnedFactoriesAsync(CancellationToken cancellationToken)

@@ -71,6 +71,59 @@ while (await rows.ReadAsync())
     Console.WriteLine(rows["id"]);
 ```
 
+## Migrate legacy overloads before 3.0
+
+PocketCsvReader 3.0 will remove the legacy reader overloads that take their input directly as a path, stream, text reader, or collection of inputs. Use the corresponding `ReaderSource` overload in 2.x to prepare. Where the replacement is ready, the legacy overload is marked obsolete and emits a compiler warning.
+
+| Legacy input | Replacement |
+| --- | --- |
+| File name passed as a string | `ReaderSource.File(path)` |
+| File names passed as an array or sequence | `ReaderSource.Files(paths)` |
+| Caller-supplied stream kept open by the old overload | `ReaderSource.From(stream, leaveOpen: true)` |
+| Caller-supplied stream closed by the old overload | `ReaderSource.From(stream, leaveOpen: false)` |
+| Open text reader | `ReaderSource.From(textReader, leaveOpen: ...)` with the same ownership choice |
+| Already-open stream sequence | `ReaderSource.From(streams, leaveOpen: ...)` with the intended ownership for all streams |
+| Sync or async stream factory, or sequence of factories | `ReaderSource.From(open)` or `ReaderSource.From(openers)` |
+| Glob or archive helper result | `ReaderSource.From(From.Glob(root, pattern))` or `ReaderSource.From(From.Archive(path, pattern))` |
+
+Keep the output method and its format options where a matching overload exists. For example, pass `columns` on Avro or Parquet row readers, or keep `DataTableColumnTypes.Schema` when loading a typed CSV table. A path argument still means a file. Use `ReaderSource.Text(contents)` for literal data.
+
+Choose stream ownership explicitly when migrating. For example, CSV's legacy `To<T>(Stream)` borrows the stream, while `ToDataTable(Stream)` owns it. `ReaderSource.From(stream)` borrows by default. To preserve automatic cleanup, specify `leaveOpen: false` and let the reader close the stream after it has acquired it. If the operation never acquires the stream, the caller still owns it. A file source or a factory opens a fresh input for each operation. An already-open stream or text reader continues from its current position.
+
+<!-- example: migrate-legacy-reader-ownership -->
+```csharp
+using System.Text;
+using PocketCsvReader;
+using PocketCsvReader.Configuration;
+
+var csv = new CsvReaderBuilder().WithDialect(d => d.WithoutHeader().WithLineTerminator("\n")).Build();
+
+using var borrowed = new MemoryStream(Encoding.UTF8.GetBytes("Ada\n"));
+using (var rows = csv.ToDbDataReader(ReaderSource.From(borrowed, leaveOpen: true)))
+    if (rows.Read())
+        Console.WriteLine(rows.GetString(0));
+Console.WriteLine(borrowed.CanRead);
+
+using var transferred = new MemoryStream(Encoding.UTF8.GetBytes("Grace\n"));
+using var table = csv.ToDataTable(ReaderSource.From(transferred, leaveOpen: false));
+Console.WriteLine(table.Rows[0][0]);
+Console.WriteLine(transferred.CanRead);
+```
+
+<!-- output: migrate-legacy-reader-ownership -->
+```text
+Ada
+True
+Grace
+False
+```
+
+Review these behavioral differences before switching an existing call:
+
+- A source-based row reader can defer opening and reading until the first read. Keep input alive through enumeration or disposal and catch I/O or parsing errors where you consume the output. Use `ReadAsync` or an async output overload for async factories and cloud sources.
+- Some source overloads return an interface or a batch reader where the older overload returned a concrete format data reader. Use standard row getters and inspect the row schema when it becomes available. Check for any use of concrete reader APIs before replacing a call.
+- Source-based CSV batches currently acquire files sequentially. If you rely on parallel file or row processing, indexed byte positions, or file-backed lazy Arrow behavior, keep the applicable legacy API until its replacement is available. The [3.0 removal issue](https://github.com/Seddryck/PocketCsvReader/issues/655) tracks those compatibility checks.
+
 ## Reader and output compatibility
 
 A **byte input** is a file, byte buffer, stream, or stream factory. **Sequences** include path lists, globs, archives, object storage directories, and composed sources. Every format below accepts a single compatible source. The sequence column lists the outputs that accept multiple inputs.

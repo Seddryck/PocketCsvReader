@@ -19,12 +19,14 @@ public partial class CsvReader
     /// <summary>Exposes decoded CSV input as a standard database reader.</summary>
     /// <param name="reader">The forward-only character input.</param>
     /// <param name="leaveOpen">Whether disposing the database reader leaves the text reader open.</param>
+    [Obsolete(LegacyReaderOverloads.TextReader)]
     public DbDataReader ToDbDataReader(TextReader reader, bool leaveOpen = true)
         => new DbDataReaderAdapter(ToDataReader(reader, leaveOpen));
 
     /// <summary>Loads the CSV records from a text reader into a data table.</summary>
     /// <param name="reader">The forward-only character input.</param>
     /// <param name="leaveOpen">Whether to leave the text reader open after loading the table.</param>
+    [Obsolete(LegacyReaderOverloads.TextReader)]
     public DataTable ToDataTable(TextReader reader, bool leaveOpen = true)
     {
         using var csv = ToDataReader(reader, leaveOpen);
@@ -32,6 +34,7 @@ public partial class CsvReader
     }
 
     /// <summary>Lazily reads CSV records as arrays of strings.</summary>
+    [Obsolete(LegacyReaderOverloads.TextReader)]
     public IEnumerable<string?[]> ToArrayString(TextReader reader, bool leaveOpen = true)
     {
         ArgumentNullException.ThrowIfNull(reader);
@@ -39,6 +42,7 @@ public partial class CsvReader
     }
 
     /// <summary>Lazily reads CSV records as dynamic objects keyed by field name.</summary>
+    [Obsolete(LegacyReaderOverloads.TextReader)]
     public IEnumerable<dynamic> ToDynamic(TextReader reader, bool leaveOpen = true)
     {
         ArgumentNullException.ThrowIfNull(reader);
@@ -46,6 +50,7 @@ public partial class CsvReader
     }
 
     /// <summary>Lazily reads CSV records as dictionaries keyed by field name.</summary>
+    [Obsolete(LegacyReaderOverloads.TextReader)]
     public IEnumerable<IReadOnlyDictionary<string, object?>> ToDictionaries(TextReader reader, bool leaveOpen = true)
     {
         ArgumentNullException.ThrowIfNull(reader);
@@ -53,6 +58,7 @@ public partial class CsvReader
     }
 
     /// <summary>Lazily reads CSV records as arrays of parsed field values.</summary>
+    [Obsolete(LegacyReaderOverloads.TextReader)]
     public IEnumerable<object?[]> ToObjectArrays(TextReader reader, bool leaveOpen = true)
     {
         ArgumentNullException.ThrowIfNull(reader);

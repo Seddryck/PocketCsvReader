@@ -10,7 +10,7 @@ public sealed partial class ParquetReader : IRowReader
     public DbDataReader ToDbDataReader(ReaderSource source) => ToDataReader(source);
 
     public ParquetDataReader ToDataReader(ReaderSource source, IReadOnlyList<string>? columns = null)
-        => ReaderSourceOperations.Open(source, nameof(ParquetReader), stream => ToDataReader(stream, columns), seekable: true);
+        => ReaderSourceOperations.Open(source, nameof(ParquetReader), stream => OpenDataReader(stream, columns), seekable: true);
 
     public SchemaResult ReadSchema(ReaderSource source)
         => ReaderSourceOperations.Open(source, nameof(ParquetReader), stream => ReadSchema(stream), seekable: true);
