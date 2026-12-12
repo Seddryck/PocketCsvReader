@@ -51,6 +51,7 @@ Use a [file query](../file-partitions/) when you want to filter or enumerate fil
 | Files matched in a directory | `ReaderSource.From(From.Glob(root, pattern))` |
 | ZIP, TAR, or TAR.GZ entries matched by a glob | `ReaderSource.From(From.Archive(path, pattern))` |
 | Files with partition metadata | `ReaderSource.From(partitionedFiles)` |
+| S3 or ADLS Gen2 file | `ObjectStorageSource.File(...)` from `PocketCsvReader.ObjectStorage` |
 | S3 or ADLS Gen2 directory | `ObjectStorageSource.Directory(...)` from `PocketCsvReader.ObjectStorage` |
 
 ```csharp
@@ -86,6 +87,19 @@ var pipe = ReaderSource.From(From.NamedPipe("csv-export"));
 ```
 
 These sources connect on the first asynchronous read. The reader closes the connection when it finishes or is disposed. For a finite CSV export, the server should close its sending side when it has sent all the bytes. `From.Tls` validates the server certificate against the supplied hostname. `From.NamedPipe` connects locally by default. On Windows, pass a server name as the second argument to connect remotely.
+
+### Read a single cloud file
+
+If you know the S3 object key or ADLS Gen2 file path, use `ObjectStorageSource.File` from `PocketCsvReader.ObjectStorage`.
+
+```csharp
+using PocketCsvReader.ObjectStorage;
+
+var s3 = ObjectStorageSource.File(s3Client, "analytics", "exports/orders.csv");
+var adls = ObjectStorageSource.File(fileSystemClient, "exports/orders.csv");
+```
+
+The ADLS Gen2 path is relative to the filesystem. Each source downloads the specified file on the first asynchronous read without listing the bucket or directory. The reader releases the download when it finishes or is disposed. The caller retains ownership of the client.
 
 ## Migrate legacy overloads before 3.0
 
