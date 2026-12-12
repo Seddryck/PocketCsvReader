@@ -44,6 +44,8 @@ Use a [file query](../file-partitions/) when you want to filter or enumerate fil
 | Literal text or an open text reader | `ReaderSource.Text(contents)`, `ReaderSource.From(textReader)` |
 | In-memory bytes or an open byte stream | `ReaderSource.From(bytes)`, `ReaderSource.From(stream)` |
 | HTTP or HTTPS URL | `ReaderSource.From(From.Http(uri, client))` |
+| TCP or TLS stream | `ReaderSource.From(From.Tcp(host, port))` or `ReaderSource.From(From.Tls(host, port))` |
+| Named pipe | `ReaderSource.From(From.NamedPipe(pipeName, serverName))` |
 | Deferred stream | `ReaderSource.From(open)` for a synchronous or cancellation-aware asynchronous factory |
 | Multiple inputs | `ReaderSource.From(streams)`, `ReaderSource.From(openers)`, or `ReaderSource.From(sources)` |
 | Files matched in a directory | `ReaderSource.From(From.Glob(root, pattern))` |
@@ -74,6 +76,16 @@ while (await rows.ReadAsync())
 ```
 
 The helper uses a shared HTTP client by default. Pass a caller-owned `HttpClient` to configure authentication or custom handlers. The reader forwards the read's cancellation token and disposes the response stream.
+
+For a server that sends CSV bytes directly, use a TCP, TLS, or named-pipe source.
+
+```csharp
+var tcp = ReaderSource.From(From.Tcp("exports.example.com", 9000));
+var tls = ReaderSource.From(From.Tls("exports.example.com", 8443));
+var pipe = ReaderSource.From(From.NamedPipe("csv-export"));
+```
+
+These sources connect on the first asynchronous read. The reader closes the connection when it finishes or is disposed. For a finite CSV export, the server should close its sending side when it has sent all the bytes. `From.Tls` validates the server certificate against the supplied hostname. `From.NamedPipe` connects locally by default. On Windows, pass a server name as the second argument to connect remotely.
 
 ## Migrate legacy overloads before 3.0
 
