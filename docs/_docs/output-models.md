@@ -9,8 +9,8 @@ Choose the row shape and lifetime you need before choosing an optimization. Most
 
 | API | Contents | Streaming | Ownership |
 | --- | --- | --- | --- |
-| `ToDataReader` | Current row, typed/raw getters | Yes | Dispose the reader; it owns the input unless explicitly constructed otherwise |
-| `ToDbDataReader` | Standard ADO.NET row reader | Yes, with provider-specific async behavior | Dispose the reader |
+| `ToDataReader` | Current row, typed/raw getters | Yes | Dispose the returned reader. Input ownership follows the source or overload. |
+| `ToDbDataReader` | Standard ADO.NET row reader | Yes, with provider-specific async behavior | Dispose the returned reader. Input ownership follows the source or overload. |
 | `To<T>` | Constructor-mapped or custom-mapped objects | Yes | See format-specific mapping and stream rules |
 | `ToAsync<T>` | Async mapped objects | Yes | Enumeration disposes the row reader and follows the source's input ownership |
 | `ToArrayString` | `string?[]` in current field order | Yes | Enumerator disposes reader and input |
@@ -18,6 +18,8 @@ Choose the row shape and lifetime you need before choosing an optimization. Most
 | `ToDictionaries` | Read-only string-keyed parsed values | Yes | Enumerator disposes reader and input |
 | `ToDynamic` | `ExpandoObject` with parsed members | Yes | Enumerator disposes reader and input |
 | `ToDataTable` | Complete in-memory table | No | Reads/disposes input during the call |
+
+For matching input overloads, `ToDataReader` and `ToDbDataReader` use the same input ownership rule. Disposing an ADO.NET adapter also disposes the underlying row reader. With `ReaderSource`, files and factory-created inputs belong to the reader. A caller-supplied stream or text reader stays open by default, or closes with the reader when you set `leaveOpen: false`. See [input sources](../input-sources/) and [stream lifetimes](../stream-lifetimes/).
 
 `ToDataTable` defaults to string columns, with an integer column for generated CSV row numbers. For CSV files and streams, pass `columnTypes: DataTableColumnTypes.Schema` to load configured types and parsed values. Undeclared columns are strings, nullable fields use their underlying CLR type, and null values are stored as `DBNull.Value`. Schema mode creates columns from the CSV header even when there are no data rows. See [stream lifetimes](../stream-lifetimes/) for lazy versus eager creation and early exits.
 
