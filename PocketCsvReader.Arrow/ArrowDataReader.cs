@@ -370,4 +370,3 @@ public class ArrowDataReader : DbDataReader
 
     private readonly record struct Column(Field Field, int Index, Type Type);
 }
-

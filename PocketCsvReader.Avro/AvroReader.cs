@@ -9,6 +9,7 @@ namespace PocketCsvReader.Avro;
 public sealed partial class AvroReader : IArrowStreamSource
 {
     /// <summary>Exposes logical values as CLR Guid and DateTime and validates CLR decimal limits.</summary>
+    /// <value>True to enable Avro-aware CLR representation.</value>
     public bool UseClrLogicalTypes { get; init; }
 
     private const int DefaultBatchSize = 65_536;
@@ -159,4 +160,3 @@ public sealed partial class AvroReader : IArrowStreamSource
             yield return batch;
     }
 }
-

@@ -20,6 +20,76 @@ public class AvroReaderTests
         """;
 
     [Test]
+    public void ReorderedWriterFieldsAlignByNameAndIncompatibleHeadersFailEarly()
+    {
+        const string reordered = """
+            {"type":"record","name":"event","fields":[
+                {"name":"payload","type":"bytes"},
+                {"name":"text","type":["null","string"]},
+                {"name":"id","type":"long"}
+            ]}
+            """;
+        var avro = new AvroReader { ValidateAllContainerHeaders = true };
+        using var first = new ChunkedInput(CreateFile(0), 7);
+        using var second = new ChunkedInput(CreateFile(2, schemaJson: reordered), 7);
+        using var rows = avro.ToDataReader(ReaderSource.From(new Stream[] { first, second }));
+        Assert.That(rows.Read(), Is.True);
+        Assert.That(rows.GetName(0), Is.EqualTo("id"));
+        Assert.That(rows.GetInt64(0), Is.Zero);
+        Assert.That(rows.IsDBNull(1), Is.True);
+        Assert.That(rows.GetValue(2), Is.EqualTo(new byte[] { 3, 0 }));
+
+        var owned = new ChunkedInput(CreateFile(0), 7);
+        var incompatible = new ChunkedInput(CreateFile(0, schemaJson: reordered.Replace("\"id\"", "\"other\"")), 7);
+        Assert.That(() => avro.ToDataReader(ReaderSource.From(new Stream[] { owned, incompatible }, leaveOpen: false)),
+            Throws.TypeOf<InvalidDataException>().With.Message.Contains("id"));
+        Assert.That(owned.Disposed && incompatible.Disposed, Is.True);
+    }
+    [Test]
+    public void ClrLogicalTypeModeExposesNullableDateValues()
+    {
+        const string json = """
+            {"type":"record","name":"event","fields":[
+                {"name":"day","type":["null",{"type":"int","logicalType":"date"}]}
+            ]}
+            """;
+        var schema = (RecordSchema)global::Avro.Schema.Parse(json);
+        var expected = new DateTime(1969, 12, 31);
+        using var output = new MemoryStream();
+        using (var writer = DataFileWriter<GenericRecord>.OpenWriter(new GenericDatumWriter<GenericRecord>(schema), output, leaveOpen: true))
+        {
+            var record = new GenericRecord(schema);
+            record.Add("day", null);
+            writer.Append(record);
+            record.Add("day", expected);
+            writer.Append(record);
+        }
+        using var reader = new AvroReader { UseClrLogicalTypes = true }.ToDataReader(ReaderSource.From(output.ToArray()));
+        Assert.That(reader.GetFieldType(0), Is.EqualTo(typeof(DateTime)));
+        Assert.That(reader.Read(), Is.True);
+        Assert.That(reader.IsDBNull(0), Is.True);
+        Assert.That(reader.Read(), Is.True);
+        Assert.That(reader.GetValue(0), Is.EqualTo(expected));
+        Assert.That(reader.GetDateTime(0).Kind, Is.EqualTo(DateTimeKind.Unspecified));
+    }
+    [Test]
+    public async Task MultipleForwardOnlyContainersKeepFirstMetadataAndInputOrder()
+    {
+        var first = new ChunkedInput(CreateFile(0), 7, asyncOnly: true);
+        var second = new ChunkedInput(CreateFile(2), 7, asyncOnly: true);
+        var third = new ChunkedInput(CreateFile(1), 7, asyncOnly: true);
+        var source = ReaderSource.From(new Stream[] { first, second, third }, leaveOpen: false);
+        var reader = new AvroReader { ValidateAllContainerHeaders = true };
+        using (var rows = await reader.ToDataReaderAsync(source, ["id"]))
+        {
+            Assert.That(rows.WriterSchema.Fields.Count, Is.EqualTo(3));
+            var ids = new List<long>();
+            while (await rows.ReadAsync()) ids.Add(rows.GetInt64(0));
+            Assert.That(ids, Is.EqualTo(new long[] { 0, 1, 0 }));
+        }
+        Assert.That(first.Disposed && second.Disposed && third.Disposed, Is.True);
+    }
+    [Test]
     public void WriterSchemaIsAvailableBeforeReadingAnEmptyForwardOnlyContainer()
     {
         using var input = new ChunkedInput(CreateFile(0), 7);
@@ -401,9 +471,9 @@ public class AvroReaderTests
         Assert.That(allocated, Is.LessThan(600 * 1024), "The budget allows the bounded string pool and batch wrappers.");
     }
 
-    private static byte[] CreateFile(int rows, string codec = "null")
+    private static byte[] CreateFile(int rows, string codec = "null", string schemaJson = SchemaJson)
     {
-        var schema = (RecordSchema)global::Avro.Schema.Parse(SchemaJson);
+        var schema = (RecordSchema)global::Avro.Schema.Parse(schemaJson);
         using var output = new MemoryStream();
         using (var writer = DataFileWriter<GenericRecord>.OpenWriter(new GenericDatumWriter<GenericRecord>(schema),
             output, Codec.CreateCodecFromString(codec), true))
@@ -412,9 +482,9 @@ public class AvroReaderTests
             var record = new GenericRecord(schema);
             for (int row = 0; row < rows; row++)
             {
-                record.Add(0, (long)row);
-                record.Add(1, row % 2 == 0 ? null : $"café-{row}");
-                record.Add(2, new byte[] { 3, unchecked((byte)row) });
+                record.Add("id", (long)row);
+                record.Add("text", row % 2 == 0 ? null : $"café-{row}");
+                record.Add("payload", new byte[] { 3, unchecked((byte)row) });
                 writer.Append(record);
             }
         }
@@ -488,4 +558,3 @@ public class AvroReaderTests
         }
     }
 }
-

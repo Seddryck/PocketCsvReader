@@ -11,7 +11,7 @@ namespace PocketCsvReader.Avro;
 
 internal sealed partial class AvroArrowStream(
     IArrowArrayStream batches, AvroArrowStream.Input input, SafeHandle context, bool leaveOpen)
-    : IArrowArrayStream
+    : IAvroSchemaStream
 {
     private readonly object _gate = new();
     private bool _disposed;
@@ -196,6 +196,8 @@ internal sealed partial class AvroArrowStream(
         public int Read(Span<byte> destination)
         {
             Token.ThrowIfCancellationRequested();
+            if (_header is not null && destination.Length > 1024)
+                destination = destination[..1024];
             if (!asynchronous)
                 {
                 int read = stream.Read(destination);
@@ -226,4 +228,3 @@ internal sealed partial class AvroArrowStream(
             => await stream.ReadAsync(destination, Token).ConfigureAwait(false);
     }
 }
-

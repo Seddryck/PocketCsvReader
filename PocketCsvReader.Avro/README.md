@@ -29,3 +29,5 @@ while (rows.Read())
 To build from source on Windows, install Rust through rustup and the Visual Studio C++ build tools. The project builds the pinned native library with Cargo. Packing also uses PowerShell 7 to collect third-party notices.
 
 Set `new AvroReader { UseClrLogicalTypes = true }` for CLR logical values. UUIDs become Guid, instant timestamps become UTC DateTime, and local timestamps become Unspecified DateTime. Decimal schemas in this mode must have precision 1–28 and scale from zero through precision. The default uses the original Arrow-derived row representation.
+
+Pass a sequence of files, streams, or factories to `ReaderSource` to read containers in input order. The first header determines output metadata and field order. Set `ValidateAllContainerHeaders = true` to open and validate every header before the reader is returned. Otherwise subsequent containers are opened as needed.

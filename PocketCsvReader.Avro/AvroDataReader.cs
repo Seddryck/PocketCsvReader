@@ -1,6 +1,7 @@
 using Apache.Arrow;
 using Apache.Arrow.Ipc;
 using PocketCsvReader.Arrow;
+using System.Numerics;
 
 namespace PocketCsvReader.Avro;
 
@@ -12,9 +13,9 @@ public sealed class AvroDataReader : ArrowDataReader
 
     internal AvroDataReader(IArrowArrayStream stream, IReadOnlyList<string>? columns, bool useClrLogicalTypes = false)
         : base(stream, columns, field => useClrLogicalTypes
-            ? LogicalFieldType(((AvroArrowStream)stream).WriterSchema, field) : FieldType(field))
+            ? LogicalFieldType(((IAvroSchemaStream)stream).WriterSchema, field) : FieldType(field))
     {
-        WriterSchema = ((AvroArrowStream)stream).WriterSchema;
+        WriterSchema = ((IAvroSchemaStream)stream).WriterSchema;
         UseClrLogicalTypes = useClrLogicalTypes;
     }
 
@@ -49,6 +50,17 @@ public sealed class AvroDataReader : ArrowDataReader
             var kind = logical.StartsWith("local-", StringComparison.Ordinal) ? DateTimeKind.Unspecified : DateTimeKind.Utc;
             return DateTime.SpecifyKind(DateTime.UnixEpoch.AddTicks(checked(raw * (logical.EndsWith("millis", StringComparison.Ordinal) ? 10_000 : 10))), kind);
         }
+        if (logical == "decimal" && GetArray(ordinal) is Decimal128Array decimals)
+        {
+            var field = WriterSchema.Fields.First(writer => writer.Name == GetName(ordinal));
+            var unscaled = new BigInteger(decimals.GetBytes(CurrentRow), isUnsigned: false, isBigEndian: false);
+            if (BigInteger.Abs(unscaled) >= BigInteger.Pow(10, field.Precision!.Value))
+                throw new OverflowException($"Avro field '{field.Name}' exceeds its declared decimal precision.");
+            var magnitude = BigInteger.Abs(unscaled);
+            return new decimal(unchecked((int)(uint)(magnitude & uint.MaxValue)),
+                unchecked((int)(uint)((magnitude >> 32) & uint.MaxValue)),
+                unchecked((int)(uint)(magnitude >> 64)), unscaled.Sign < 0, (byte)(field.Scale ?? 0));
+        }
         var value = base.GetValue(ordinal);
         return logical switch
         {
@@ -65,7 +77,9 @@ public sealed class AvroDataReader : ArrowDataReader
     public override long GetBytes(int ordinal, long dataOffset, byte[]? buffer, int bufferOffset, int length)
         => UseClrLogicalTypes && GetFieldType(ordinal) == typeof(Guid) ? throw new InvalidCastException() : base.GetBytes(ordinal, dataOffset, buffer, bufferOffset, length);
 
+    public override decimal GetDecimal(int ordinal)
+        => UseClrLogicalTypes ? (decimal)GetValue(ordinal) : base.GetDecimal(ordinal);
+
     public override DateTime GetDateTime(int ordinal)
         => UseClrLogicalTypes ? (DateTime)GetValue(ordinal) : base.GetDateTime(ordinal);
 }
-

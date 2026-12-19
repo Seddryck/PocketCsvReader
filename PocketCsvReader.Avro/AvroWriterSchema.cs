@@ -46,7 +46,8 @@ public sealed class AvroWriterSchema
         header.Position = 4; // The native decoder has already verified the magic bytes.
         byte[]? schema = null;
         string codec = "null";
-        while (ReadLong(header) is var count && count != 0)
+        long count;
+        while ((count = ReadLong(header)) != 0)
         {
             if (count < 0)
             {
