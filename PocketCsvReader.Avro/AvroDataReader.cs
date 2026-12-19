@@ -44,15 +44,17 @@ public sealed class AvroDataReader : ArrowDataReader
         if (logical == "decimal" && GetArray(ordinal) is Decimal128Array decimals)
             return ReadDecimal(ordinal, decimals);
 
-        var value = base.GetValue(ordinal);
-        return logical switch
+        return ConvertScalarValue(base.GetValue(ordinal), logical);
+    }
+
+    private static object ConvertScalarValue(object value, string? logical)
+        => logical switch
         {
             "uuid" when value is string text => Guid.ParseExact(text, "D"),
             "uuid" when value is byte[] bytes => new Guid(bytes, bigEndian: true),
             "date" when value is DateTime date => DateTime.SpecifyKind(date, DateTimeKind.Unspecified),
             _ => value,
         };
-    }
 
     private DateTime ReadTimestamp(int ordinal, string logical)
     {
