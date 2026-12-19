@@ -20,6 +20,19 @@ public class AvroReaderTests
         """;
 
     [Test]
+    public void WriterSchemaIsAvailableBeforeReadingAnEmptyForwardOnlyContainer()
+    {
+        using var input = new ChunkedInput(CreateFile(0), 7);
+        using var rows = new AvroReader().ToDataReader(input, leaveOpen: true);
+        Assert.That(rows.WriterSchema.Codec, Is.EqualTo("null"));
+        Assert.That(rows.WriterSchema.Fields.Select(field => field.Name), Is.EqualTo(new[] { "id", "text", "payload" }));
+        Assert.That(rows.WriterSchema.Fields[1].IsNullable, Is.True);
+        Assert.That(rows.WriterSchema.Fields[1].PhysicalType, Is.EqualTo("string"));
+        Assert.That(rows.WriterSchema.Fields[1].Branches.Count, Is.EqualTo(2));
+        rows.WriterSchema.ValidateScalarSchema();
+        Assert.That(rows.Read(), Is.False);
+    }
+    [Test]
     public void RowReaderContract_AvroFormatsNumbersAndBinaryValues()
     {
         IRowReader avro = new AvroReader();
@@ -475,3 +488,4 @@ public class AvroReaderTests
         }
     }
 }
+
