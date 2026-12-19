@@ -8,6 +8,8 @@ namespace PocketCsvReader.Avro;
 /// <summary>Reads typed rows from flat Avro columns, keeping at most one Arrow batch active.</summary>
 public sealed class AvroDataReader : ArrowDataReader
 {
+    private readonly AvroWriterField?[]? _logicalFields;
+
     public AvroWriterSchema WriterSchema { get; }
     public bool UseClrLogicalTypes { get; }
 
@@ -17,6 +19,11 @@ public sealed class AvroDataReader : ArrowDataReader
     {
         WriterSchema = ((IAvroSchemaStream)stream).WriterSchema;
         UseClrLogicalTypes = useClrLogicalTypes;
+        if (useClrLogicalTypes)
+        {
+            _logicalFields = Enumerable.Range(0, FieldCount).Select(ordinal =>
+                WriterSchema.Fields.FirstOrDefault(field => field.Name == GetName(ordinal))).ToArray();
+        }
     }
 
     internal static Type FieldType(Field field) => ArrowDataReader.ScalarFieldType(field);
@@ -38,11 +45,14 @@ public sealed class AvroDataReader : ArrowDataReader
     {
         if (!UseClrLogicalTypes || IsDBNull(ordinal))
             return base.GetValue(ordinal);
-        var logical = WriterSchema.Fields.FirstOrDefault(field => field.Name == GetName(ordinal))?.LogicalType;
+        var field = _logicalFields?[ordinal];
+        if (field is null)
+            return base.GetValue(ordinal);
+        var logical = field.LogicalType;
         if (logical is "timestamp-millis" or "timestamp-micros" or "local-timestamp-millis" or "local-timestamp-micros")
             return ReadTimestamp(ordinal, logical);
         if (logical == "decimal" && GetArray(ordinal) is Decimal128Array decimals)
-            return ReadDecimal(ordinal, decimals);
+            return ReadDecimal(field, decimals);
 
         return ConvertScalarValue(base.GetValue(ordinal), logical);
     }
@@ -69,9 +79,8 @@ public sealed class AvroDataReader : ArrowDataReader
         return DateTime.SpecifyKind(DateTime.UnixEpoch.AddTicks(ticks), kind);
     }
 
-    private decimal ReadDecimal(int ordinal, Decimal128Array decimals)
+    private decimal ReadDecimal(AvroWriterField field, Decimal128Array decimals)
     {
-        var field = WriterSchema.Fields.First(writer => writer.Name == GetName(ordinal));
         int precision = field.Precision ?? throw new InvalidDataException($"Avro field '{field.Name}' has no decimal precision.");
         var unscaled = new BigInteger(decimals.GetBytes(CurrentRow), isUnsigned: false, isBigEndian: false);
         if (BigInteger.Abs(unscaled) >= BigInteger.Pow(10, precision))
