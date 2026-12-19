@@ -10,7 +10,7 @@ using System.Text;
 namespace PocketCsvReader.Avro;
 
 internal sealed partial class AvroArrowStream(
-    IArrowArrayStream batches, AvroArrowStream.Input input, SafeHandle context, bool leaveOpen)
+    IArrowArrayStream batches, AvroArrowStream.Input input, SafeHandle context, bool leaveOpen, AvroWriterSchema writerSchema)
     : IAvroSchemaStream
 {
     private readonly object _gate = new();
@@ -18,7 +18,7 @@ internal sealed partial class AvroArrowStream(
     private bool _failed;
 
     public Schema Schema => batches.Schema;
-    public AvroWriterSchema WriterSchema { get; private init; } = null!;
+    public AvroWriterSchema WriterSchema { get; } = writerSchema;
 
     public static AvroArrowStream Open(Stream stream, int batchSize, bool leaveOpen, bool asynchronous,
         CancellationToken cancellationToken = default)
@@ -37,7 +37,7 @@ internal sealed partial class AvroArrowStream(
             input.ThrowIfFailed();
             cancellationToken.ThrowIfCancellationRequested();
             input.Token = default;
-            return new AvroArrowStream(batches, input, context, leaveOpen) { WriterSchema = input.FinishHeader() };
+            return new AvroArrowStream(batches, input, context, leaveOpen, input.FinishHeader());
         }
         catch
         {
@@ -182,7 +182,7 @@ internal sealed partial class AvroArrowStream(
 
         public AvroWriterSchema FinishHeader()
         {
-            using var header = _header!;
+            using var header = _header ?? throw new InvalidOperationException("The Avro header has already been read.");
             _header = null;
             return AvroWriterSchema.ReadHeader(header);
         }

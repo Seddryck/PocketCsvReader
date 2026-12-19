@@ -16,7 +16,7 @@ public sealed class AvroWriterSchema
         Codec = codec;
         Fields = root.ValueKind == JsonValueKind.Object && root.TryGetProperty("fields", out var fields)
             ? Array.AsReadOnly(fields.EnumerateArray().Select(field => new AvroWriterField(
-                field.GetProperty("name").GetString()!, field.GetProperty("type"))).ToArray())
+                field.GetProperty("name").GetString() ?? throw new InvalidDataException("Missing Avro field name."), field.GetProperty("type"))).ToArray())
             : Array.Empty<AvroWriterField>();
     }
 
@@ -118,7 +118,7 @@ public sealed class AvroWriterField
 
     internal static string PhysicalTypeOf(JsonElement schema) => schema.ValueKind switch
     {
-        JsonValueKind.String => schema.GetString()!,
+        JsonValueKind.String => schema.GetString() ?? throw new InvalidDataException("Missing Avro physical type."),
         JsonValueKind.Object => PhysicalTypeOf(schema.GetProperty("type")),
         _ => "union",
     };

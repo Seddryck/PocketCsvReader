@@ -40,27 +40,10 @@ public sealed class AvroDataReader : ArrowDataReader
             return base.GetValue(ordinal);
         var logical = WriterSchema.Fields.FirstOrDefault(field => field.Name == GetName(ordinal))?.LogicalType;
         if (logical is "timestamp-millis" or "timestamp-micros" or "local-timestamp-millis" or "local-timestamp-micros")
-        {
-            long raw = GetArray(ordinal) switch
-            {
-                TimestampArray timestamp => timestamp.GetValue(CurrentRow)!.Value,
-                Int64Array integer => integer.GetValue(CurrentRow)!.Value,
-                _ => throw new InvalidCastException(),
-            };
-            var kind = logical.StartsWith("local-", StringComparison.Ordinal) ? DateTimeKind.Unspecified : DateTimeKind.Utc;
-            return DateTime.SpecifyKind(DateTime.UnixEpoch.AddTicks(checked(raw * (logical.EndsWith("millis", StringComparison.Ordinal) ? 10_000 : 10))), kind);
-        }
+            return ReadTimestamp(ordinal, logical);
         if (logical == "decimal" && GetArray(ordinal) is Decimal128Array decimals)
-        {
-            var field = WriterSchema.Fields.First(writer => writer.Name == GetName(ordinal));
-            var unscaled = new BigInteger(decimals.GetBytes(CurrentRow), isUnsigned: false, isBigEndian: false);
-            if (BigInteger.Abs(unscaled) >= BigInteger.Pow(10, field.Precision!.Value))
-                throw new OverflowException($"Avro field '{field.Name}' exceeds its declared decimal precision.");
-            var magnitude = BigInteger.Abs(unscaled);
-            return new decimal(unchecked((int)(uint)(magnitude & uint.MaxValue)),
-                unchecked((int)(uint)((magnitude >> 32) & uint.MaxValue)),
-                unchecked((int)(uint)(magnitude >> 64)), unscaled.Sign < 0, (byte)(field.Scale ?? 0));
-        }
+            return ReadDecimal(ordinal, decimals);
+
         var value = base.GetValue(ordinal);
         return logical switch
         {
@@ -69,6 +52,32 @@ public sealed class AvroDataReader : ArrowDataReader
             "date" when value is DateTime date => DateTime.SpecifyKind(date, DateTimeKind.Unspecified),
             _ => value,
         };
+    }
+
+    private DateTime ReadTimestamp(int ordinal, string logical)
+    {
+        long raw = GetArray(ordinal) switch
+        {
+            TimestampArray timestamp => timestamp.GetValue(CurrentRow) ?? throw new InvalidCastException(),
+            Int64Array integer => integer.GetValue(CurrentRow) ?? throw new InvalidCastException(),
+            _ => throw new InvalidCastException(),
+        };
+        var kind = logical.StartsWith("local-", StringComparison.Ordinal) ? DateTimeKind.Unspecified : DateTimeKind.Utc;
+        long ticks = checked(raw * (logical.EndsWith("millis", StringComparison.Ordinal) ? 10_000 : 10));
+        return DateTime.SpecifyKind(DateTime.UnixEpoch.AddTicks(ticks), kind);
+    }
+
+    private decimal ReadDecimal(int ordinal, Decimal128Array decimals)
+    {
+        var field = WriterSchema.Fields.First(writer => writer.Name == GetName(ordinal));
+        int precision = field.Precision ?? throw new InvalidDataException($"Avro field '{field.Name}' has no decimal precision.");
+        var unscaled = new BigInteger(decimals.GetBytes(CurrentRow), isUnsigned: false, isBigEndian: false);
+        if (BigInteger.Abs(unscaled) >= BigInteger.Pow(10, precision))
+            throw new OverflowException($"Avro field '{field.Name}' exceeds its declared decimal precision.");
+        var magnitude = BigInteger.Abs(unscaled);
+        return new decimal(unchecked((int)(uint)(magnitude & uint.MaxValue)),
+            unchecked((int)(uint)((magnitude >> 32) & uint.MaxValue)),
+            unchecked((int)(uint)(magnitude >> 64)), unscaled.Sign < 0, (byte)(field.Scale ?? 0));
     }
 
     public override string GetString(int ordinal)

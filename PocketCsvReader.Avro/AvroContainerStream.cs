@@ -18,12 +18,14 @@ internal sealed class AvroContainerStream : IAvroSchemaStream
     private int _index;
     private bool _disposed;
     private bool _exhausted;
+    private Schema? _schema;
+    private AvroWriterSchema? _writerSchema;
 
     private AvroContainerStream(ReaderSource.Cursor cursor, bool asynchronous, bool strict)
         => (_cursor, _async, _strict) = (cursor, asynchronous, strict);
 
-    public Schema Schema { get; private set; } = null!;
-    public AvroWriterSchema WriterSchema { get; private set; } = null!;
+    public Schema Schema => _schema ?? throw new InvalidOperationException("The Avro stream has not been initialized.");
+    public AvroWriterSchema WriterSchema => _writerSchema ?? throw new InvalidOperationException("The Avro stream has not been initialized.");
 
     public static async ValueTask<AvroContainerStream> Open(ReaderSource source, bool asynchronous, bool strict,
         bool validateAll, int batchSize, CancellationToken token)
@@ -36,8 +38,8 @@ internal sealed class AvroContainerStream : IAvroSchemaStream
             var first = await result.OpenNext(batchSize, token).ConfigureAwait(false)
                 ?? throw new InvalidDataException("The Avro source sequence contains no containers.");
             result._current = first;
-            result.Schema = first.Stream.Schema;
-            result.WriterSchema = first.Stream.WriterSchema;
+            result._schema = first.Stream.Schema;
+            result._writerSchema = first.Stream.WriterSchema;
             result.BatchSize = batchSize;
             if (validateAll)
             {
@@ -72,7 +74,7 @@ internal sealed class AvroContainerStream : IAvroSchemaStream
             stream = _async
                 ? await Task.Run(() => AvroArrowStream.Open(bytes, batchSize, false, true, token), CancellationToken.None).ConfigureAwait(false)
                 : AvroArrowStream.Open(bytes, batchSize, false, false, token);
-            int[] indices = Schema is null ? Enumerable.Range(0, stream.Schema.FieldsList.Count).ToArray() : Align(stream);
+            int[] indices = _schema is null ? Enumerable.Range(0, stream.Schema.FieldsList.Count).ToArray() : Align(stream);
             return new(stream, indices, name);
         }
         catch (Exception exception)
@@ -123,15 +125,7 @@ internal sealed class AvroContainerStream : IAvroSchemaStream
                 if (_current is null) return null;
                 var batch = await _current.Stream.ReadNextRecordBatchAsync(cancellationToken).ConfigureAwait(false);
                 if (batch is not null)
-                {
-                    var indices = _current.Indices;
-                    if (indices.Length == batch.Schema.FieldsList.Count && indices.Select((index, ordinal) => index == ordinal).All(equal => equal))
-                        return batch;
-                    var aligned = new RecordBatch(Schema, indices.Select(batch.Column), batch.Length);
-                    for (int i = 0; i < batch.Schema.FieldsList.Count; i++)
-                        if (!indices.Contains(i)) batch.Column(i).Dispose();
-                    return aligned;
-                }
+                    return AlignBatch(batch, _current.Indices);
                 _current.Stream.Dispose();
                 _current = null;
             }
@@ -143,6 +137,20 @@ internal sealed class AvroContainerStream : IAvroSchemaStream
             if (name is null || exception is OperationCanceledException) throw;
             throw new InvalidDataException($"{name}: {exception.Message}", exception);
         }
+    }
+
+    private RecordBatch AlignBatch(RecordBatch batch, int[] indices)
+    {
+        if (indices.Length == batch.Schema.FieldsList.Count && indices.Select((index, ordinal) => index == ordinal).All(equal => equal))
+            return batch;
+
+        var aligned = new RecordBatch(Schema, indices.Select(batch.Column), batch.Length);
+        for (int i = 0; i < batch.Schema.FieldsList.Count; i++)
+        {
+            if (!indices.Contains(i))
+                batch.Column(i).Dispose();
+        }
+        return aligned;
     }
 
     public void Dispose()
