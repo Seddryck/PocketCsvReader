@@ -21,7 +21,7 @@ internal sealed class AvroContainerStream : IAvroSchemaStream
     private Schema? _schema;
     private AvroWriterSchema? _writerSchema;
 
-    private AvroContainerStream(ReaderSource.Cursor cursor, bool asynchronous, bool strict)
+    public AvroContainerStream(ReaderSource.Cursor cursor, bool asynchronous, bool strict)
         => (_cursor, _async, _strict) = (cursor, asynchronous, strict);
 
     public Schema Schema => _schema ?? throw new InvalidOperationException("The Avro stream has not been initialized.");
