@@ -7,17 +7,25 @@ namespace PocketCsvReader.Avro;
 
 public sealed partial class AvroReader : IRowReader
 {
+    /// <summary>Checks original writer field shapes when combining containers (enabled by default).</summary>
+    /// <value>True to check the original writer schemas.</value>
+    public bool StrictContainerCompatibility { get; init; } = true;
+
+    /// <summary>Opens and checks every container header before returning a row reader.</summary>
+    /// <value>True to validate every header during initialization.</value>
+    public bool ValidateAllContainerHeaders { get; init; }
+
     public DbDataReader ToDbDataReader(ReaderSource source) => ToDataReader(source);
 
     public AvroDataReader ToDataReader(ReaderSource source, IReadOnlyList<string>? columns = null)
-        => ReaderSourceOperations.Open(source, nameof(AvroReader), stream => OpenDataReader(stream, columns));
+        => new(AvroContainerStream.Open(source, false, StrictContainerCompatibility, ValidateAllContainerHeaders, DataReaderBatchSize, default).GetAwaiter().GetResult(), columns, UseClrLogicalTypes);
 
     public async ValueTask<DbDataReader> ToDbDataReaderAsync(ReaderSource source, CancellationToken cancellationToken = default)
         => await ToDataReaderAsync(source, cancellationToken: cancellationToken).ConfigureAwait(false);
 
     public async ValueTask<AvroDataReader> ToDataReaderAsync(ReaderSource source, IReadOnlyList<string>? columns = null,
         CancellationToken cancellationToken = default)
-        => new(await ToArrowStreamAsync(source, DataReaderBatchSize, cancellationToken).ConfigureAwait(false), columns);
+        => new(await AvroContainerStream.Open(source, true, StrictContainerCompatibility, ValidateAllContainerHeaders, DataReaderBatchSize, cancellationToken).ConfigureAwait(false), columns, UseClrLogicalTypes);
 
     public SchemaResult ReadSchema(ReaderSource source)
         => ReaderSourceOperations.Open(source, nameof(AvroReader), stream => ReadSchema(stream));

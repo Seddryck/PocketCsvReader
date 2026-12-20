@@ -324,7 +324,9 @@ public class ArrowDataReader : DbDataReader
         where T : class, IArrowArray
         => GetArray(ordinal) as T ?? throw new InvalidCastException();
 
-    private IArrowArray GetArray(int ordinal)
+    protected int CurrentRow => _row;
+
+    protected IArrowArray GetArray(int ordinal)
     {
         EnsureOpen();
         var column = GetColumn(ordinal);

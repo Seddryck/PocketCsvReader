@@ -8,13 +8,17 @@ namespace PocketCsvReader.Avro;
 /// <summary>Opens Avro Object Container Files as Arrow batches or flat ADO.NET rows.</summary>
 public sealed partial class AvroReader : IArrowStreamSource
 {
+    /// <summary>Exposes logical values as CLR Guid and DateTime and validates CLR decimal limits.</summary>
+    /// <value>True to enable Avro-aware CLR representation.</value>
+    public bool UseClrLogicalTypes { get; init; }
+
     private const int DefaultBatchSize = 65_536;
     private const int DataReaderBatchSize = 8_192;
 
     /// <summary>Opens an Avro file. Optional column names are case-sensitive and determine output order.</summary>
     [Obsolete(LegacyReaderOverloads.File)]
     public AvroDataReader ToDataReader(string filename, IReadOnlyList<string>? columns = null)
-        => new(ToArrowStream(filename, DataReaderBatchSize), columns);
+        => new(ToArrowStream(filename, DataReaderBatchSize), columns, UseClrLogicalTypes);
 
     /// <summary>Opens an Avro stream. Optional column names are case-sensitive and determine output order.</summary>
     [Obsolete(LegacyReaderOverloads.StreamWithPolicy)]
@@ -22,7 +26,7 @@ public sealed partial class AvroReader : IArrowStreamSource
         => OpenDataReader(stream, columns, leaveOpen);
 
     private AvroDataReader OpenDataReader(Stream stream, IReadOnlyList<string>? columns, bool leaveOpen = false)
-        => new(ToArrowStream(stream, DataReaderBatchSize, leaveOpen), columns);
+        => new(ToArrowStream(stream, DataReaderBatchSize, leaveOpen), columns, UseClrLogicalTypes);
 
     /// <summary>Describes the supported scalar columns using the Avro writer schema.</summary>
     public SchemaResult ReadSchema(string filename)

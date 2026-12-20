@@ -10,14 +10,15 @@ using System.Text;
 namespace PocketCsvReader.Avro;
 
 internal sealed partial class AvroArrowStream(
-    IArrowArrayStream batches, AvroArrowStream.Input input, SafeHandle context, bool leaveOpen)
-    : IArrowArrayStream
+    IArrowArrayStream batches, AvroArrowStream.Input input, SafeHandle context, bool leaveOpen, AvroWriterSchema writerSchema)
+    : IAvroSchemaStream
 {
     private readonly object _gate = new();
     private bool _disposed;
     private bool _failed;
 
     public Schema Schema => batches.Schema;
+    public AvroWriterSchema WriterSchema { get; } = writerSchema;
 
     public static AvroArrowStream Open(Stream stream, int batchSize, bool leaveOpen, bool asynchronous,
         CancellationToken cancellationToken = default)
@@ -36,7 +37,7 @@ internal sealed partial class AvroArrowStream(
             input.ThrowIfFailed();
             cancellationToken.ThrowIfCancellationRequested();
             input.Token = default;
-            return new AvroArrowStream(batches, input, context, leaveOpen);
+            return new AvroArrowStream(batches, input, context, leaveOpen, input.FinishHeader());
         }
         catch
         {
@@ -177,6 +178,14 @@ internal sealed partial class AvroArrowStream(
         public const int ReadSize = 64 * 1024;
 
         private byte[]? _buffer;
+        private MemoryStream? _header = new();
+
+        public AvroWriterSchema FinishHeader()
+        {
+            using var header = _header ?? throw new InvalidOperationException("The Avro header has already been read.");
+            _header = null;
+            return AvroWriterSchema.ReadHeader(header);
+        }
 
         public CancellationToken Token { get; set; }
 
@@ -187,13 +196,20 @@ internal sealed partial class AvroArrowStream(
         public int Read(Span<byte> destination)
         {
             Token.ThrowIfCancellationRequested();
+            if (_header is not null && destination.Length > 1024)
+                destination = destination[..1024];
             if (!asynchronous)
-                return stream.Read(destination);
+                {
+                int read = stream.Read(destination);
+                _header?.Write(destination[..read]);
+                return read;
+            }
 
             // The callback runs on a worker. Only the actual input I/O is asynchronous.
             _buffer ??= ArrayPool<byte>.Shared.Rent(ReadSize);
             int count = ReadStreamAsync(_buffer.AsMemory(0, destination.Length)).GetAwaiter().GetResult();
             _buffer.AsSpan(0, count).CopyTo(destination);
+            _header?.Write(destination[..count]);
             return count;
         }
 
@@ -201,6 +217,7 @@ internal sealed partial class AvroArrowStream(
 
         public void Release(bool leaveOpen)
         {
+            _header?.Dispose();
             if (_buffer is not null)
                 ArrayPool<byte>.Shared.Return(_buffer);
             if (!leaveOpen)
