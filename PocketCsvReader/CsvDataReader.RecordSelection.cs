@@ -87,7 +87,7 @@ public partial class CsvDataReader
         if (_recordBlocks is null || (_recordBlocks.Count == 0 && Profile.Projection is null))
             return false;
         if (Profile.Dialect.Header)
-            return true;
+            return SourceHeaders is null;
 
         RegisterHeader([new string?[_indexedFieldCount]]);
         return false;

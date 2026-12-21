@@ -490,6 +490,12 @@ public partial class CsvDataReader : BaseDataReader<CsvProfile>, IUtf8DataRecord
     private bool NeedsHeader(bool firstRow) =>
         firstRow && !_batchHeaderRead && (Fields?.Length ?? 0) == 0 && Profile.Dialect.Header;
 
+    internal string[] ReadSourceHeader()
+    {
+        Initialize();
+        return CsvHeaders.GetFieldNames(CsvHeaders.Read(RecordSource!), Profile.Dialect);
+    }
+
     private void RegisterHeader(string?[][] headers) => SetHeaders(CsvHeaders.GetFieldNames(headers, Profile.Dialect));
 
     internal void SetHeaders(string[] headers)

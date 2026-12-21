@@ -17,6 +17,9 @@ internal sealed class FileQuerySelection<TPartition>(
         return new(discover, asyncSource, [.. _filters, new(predicate, conditions)]);
     }
 
+    internal PartitionedFile<TPartition>? FirstUnfilteredFile()
+        => discover?.Invoke([]).Select(RequireDescriptor).FirstOrDefault();
+
     internal IEnumerable<PartitionedFile<TPartition>> EnumerateFiles()
     {
         if (discover is null)

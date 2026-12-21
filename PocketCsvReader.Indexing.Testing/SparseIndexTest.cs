@@ -125,6 +125,48 @@ public class SparseIndexTest
         Assert.That(Collect(query.WithIndexedLookup(index, -1)), Is.Empty);
     }
 
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task SharedHeaderIndexesIncludeFirstDataRowAndRespectPartitionFilters(bool filterFirst)
+    {
+        var a = Write("a.csv", "Key,Id\n1,a\n2,b\n");
+        var b = Write("b.csv", "2,c\n2,d\n3,e\n4,f\n");
+        var files = new[] { FileSource.Partitioned(a, false), FileSource.Partitioned(b, true) };
+        var query = new CsvReaderBuilder().WithDialect(d => d.WithHeader().WithoutHeaderRepeat().WithLineTerminator("\n"))
+            .FromFiles(files).Build();
+        var index = new SparseIndex(new IndexKey<int>("Key"), 1);
+        var selected = filterFirst ? query.WithPartitionFilter(keep => keep) : query;
+        selected.BuildIndexes(index);
+
+        Assert.That(File.Exists(a + ".sparse.idx"), Is.EqualTo(!filterFirst));
+        Assert.That(Collect(selected.WithIndexedLookup(index, 2), 1),
+            Is.EqualTo(filterFirst ? new[] { "c", "d" } : new[] { "b", "c", "d" }));
+
+        var lookup = query.WithIndexedLookup(index, 4).WithPartitionFilter(keep => keep);
+        await using var reader = lookup.ToDataReader();
+        Assert.That(await reader.ReadAsync(), Is.True);
+        Assert.That(reader.GetName(0), Is.EqualTo("Key"));
+        Assert.That(reader.GetName(1), Is.EqualTo("Id"));
+        Assert.That(reader.GetString(1), Is.EqualTo("f"));
+        Assert.That(await reader.ReadAsync(), Is.False);
+    }
+
+    [TestCase("Other,Id")]
+    [TestCase("Id,Key")]
+    public void ChangedSharedHeaderInvalidatesIndexesForUnchangedPartitions(string header)
+    {
+        var a = Write("a.csv", "Key,Id\n1,a\n");
+        var b = Write("b.csv", "2,b\n3,c\n");
+        var files = new[] { FileSource.Partitioned(a, false), FileSource.Partitioned(b, true) };
+        var query = new CsvReaderBuilder().WithDialect(d => d.WithHeader().WithoutHeaderRepeat().WithLineTerminator("\n"))
+            .FromFiles(files).Build().WithPartitionFilter(keep => keep);
+        var index = new SparseIndex(new IndexKey<int>("Key"), 1);
+        query.BuildIndexes(index);
+
+        File.WriteAllText(a, header + "\n1,a\n");
+        AssertReadFails<InvalidDataException>(query.WithIndexedLookup(index, 3));
+    }
+
     [Test]
     public void PartitionPruningAndRowNumberingWorkAcrossFiles()
     {
