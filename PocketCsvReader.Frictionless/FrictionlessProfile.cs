@@ -7,6 +7,25 @@ namespace PocketCsvReader.Frictionless;
 /// <summary>Converts native Frictionless descriptors into configuration for CSV parsing.</summary>
 public static class FrictionlessProfile
 {
+    private static readonly IReadOnlyDictionary<Type, string> LogicalTypes = new Dictionary<Type, string>
+    {
+        [typeof(NumberField)] = "number",
+        [typeof(IntegerField)] = "integer",
+        [typeof(BooleanField)] = "boolean",
+        [typeof(DateField)] = "date",
+        [typeof(TimeField)] = "time",
+        [typeof(DateTimeField)] = "datetime",
+        [typeof(YearField)] = "year",
+        [typeof(YearMonthField)] = "yearmonth",
+        [typeof(ObjectField)] = "object",
+        [typeof(ArrayField)] = "array",
+        [typeof(GeoPointField)] = "geopoint",
+        [typeof(GeoJsonField)] = "geojson",
+        [typeof(DurationField)] = "duration",
+        [typeof(AnyField)] = "any",
+        [typeof(StringField)] = "string"
+    };
+
     public static CsvProfile Create(Resource resource)
     {
         ArgumentNullException.ThrowIfNull(resource);
@@ -64,50 +83,11 @@ public static class FrictionlessProfile
     private static void AddField(ISchemaDescriptorBuilder builder, Schema schema, Field field)
     {
         var name = field.Name ?? throw new ArgumentException("A schema field must have a name.");
-        var logicalType = field.Type ?? (field switch
-        {
-            NumberField => "number",
-            IntegerField => "integer",
-            BooleanField => "boolean",
-            DateField => "date",
-            TimeField => "time",
-            DateTimeField => "datetime",
-            YearField => "year",
-            YearMonthField => "yearmonth",
-            ObjectField => "object",
-            ArrayField => "array",
-            GeoPointField => "geopoint",
-            GeoJsonField => "geojson",
-            DurationField => "duration",
-            AnyField => "any",
-            _ => "string"
-        });
-        var type = new RuntimeTypeMapper().Map(logicalType, field.Format);
-        if (type == typeof(object))
-        {
-            if (logicalType is "any" or "object" or "array" or "geopoint" or "geojson" or "duration")
-                type = typeof(string);
-            else
-                throw new NotSupportedException($"Unsupported Frictionless field type '{logicalType}'.");
-        }
+        var logicalType = ResolveLogicalType(field);
+        var type = ResolveRuntimeType(logicalType, field.Format);
 
         FieldDescriptorBuilder Configure(FieldDescriptorBuilder fieldBuilder)
-        {
-            fieldBuilder.WithDataSourceTypeName(logicalType);
-            var missing = field.MissingValues ?? schema.MissingValues;
-            if (missing is not null)
-            {
-                foreach (var value in missing)
-                    fieldBuilder.WithSequence(value.Value, null);
-            }
-            if (field is BooleanField boolean)
-            {
-                fieldBuilder.WithParser(input => boolean.TrueValues.Contains(input) ? true
-                    : boolean.FalseValues.Contains(input) ? false
-                    : throw new FormatException($"Invalid boolean value for '{name}'."));
-            }
-            return fieldBuilder;
-        }
+            => ConfigureField(fieldBuilder, schema, field, logicalType, name);
 
         if (field is NumericField { BareNumber: false })
             throw new NotSupportedException($"Non-bare numbers are unsupported for '{name}'.");
@@ -129,27 +109,77 @@ public static class FrictionlessProfile
                     return b.WithFormat(f => f.WithGroupChar(integer.GroupChar?.ToString() ?? string.Empty));
                 });
                 break;
-            case TemporalField when type == typeof(DateOnly) || type == typeof(TimeOnly) ||
-                type == typeof(DateTime) || type == typeof(DateTimeOffset):
-                var format = field.Format;
-                if (string.IsNullOrEmpty(format) || format == "default")
-                    new DefaultFormatMapper().TryGetMapping(logicalType, out format);
-                if (string.IsNullOrEmpty(format) || format == "any")
-                {
-                    builder.WithField(type, name, Configure);
-                }
-                else
-                {
-                    builder.WithTemporalField(type, name, b =>
-                    {
-                        Configure(b);
-                        return b.WithFormat(DateTimeFormatConverter.Convert(format));
-                    });
-                }
+            case TemporalField when IsTemporalType(type):
+                AddTemporalField(builder, field, name, logicalType, type, Configure);
                 break;
             default:
                 builder.WithField(type, name, Configure);
                 break;
         }
+    }
+
+    private static string ResolveLogicalType(Field field)
+    {
+        if (field.Type is not null)
+            return field.Type;
+        // Native model types can also be constructed programmatically without a Type value.
+        for (var type = field.GetType(); type is not null; type = type.BaseType)
+        {
+            if (LogicalTypes.TryGetValue(type, out var logicalType))
+                return logicalType;
+        }
+        return "string";
+    }
+
+    private static Type ResolveRuntimeType(string logicalType, string? format)
+    {
+        var type = new RuntimeTypeMapper().Map(logicalType, format);
+        if (type != typeof(object))
+            return type;
+        if (logicalType is "any" or "object" or "array" or "geopoint" or "geojson" or "duration")
+            return typeof(string);
+        throw new NotSupportedException($"Unsupported Frictionless field type '{logicalType}'.");
+    }
+
+    private static FieldDescriptorBuilder ConfigureField(
+        FieldDescriptorBuilder builder, Schema schema, Field field, string logicalType, string name)
+    {
+        builder.WithDataSourceTypeName(logicalType);
+        var missing = field.MissingValues ?? schema.MissingValues;
+        if (missing is not null)
+        {
+            foreach (var value in missing)
+                builder.WithSequence(value.Value, null);
+        }
+        if (field is BooleanField boolean)
+        {
+            builder.WithParser(input => boolean.TrueValues.Contains(input) ? true
+                : boolean.FalseValues.Contains(input) ? false
+                : throw new FormatException($"Invalid boolean value for '{name}'."));
+        }
+        return builder;
+    }
+
+    private static bool IsTemporalType(Type type)
+        => type == typeof(DateOnly) || type == typeof(TimeOnly) ||
+           type == typeof(DateTime) || type == typeof(DateTimeOffset);
+
+    private static void AddTemporalField(
+        ISchemaDescriptorBuilder builder, Field field, string name, string logicalType,
+        Type type, Func<FieldDescriptorBuilder, FieldDescriptorBuilder> configure)
+    {
+        var format = field.Format;
+        if (string.IsNullOrEmpty(format) || format == "default")
+            new DefaultFormatMapper().TryGetMapping(logicalType, out format);
+        if (string.IsNullOrEmpty(format) || format == "any")
+        {
+            builder.WithField(type, name, configure);
+            return;
+        }
+        builder.WithTemporalField(type, name, b =>
+        {
+            configure(b);
+            return b.WithFormat(DateTimeFormatConverter.Convert(format));
+        });
     }
 }

@@ -81,22 +81,21 @@ public sealed class CsvyReader : IDisposable
     private static (string Line, string Terminator) ReadOpeningLine(TextReader reader)
     {
         var line = new StringBuilder();
-        for (var character = reader.Read(); character >= 0; character = reader.Read())
+        var character = reader.Read();
+        while (character >= 0 && character is not ('\r' or '\n'))
         {
-            if (character == '\n')
-                return (line.ToString(), "\n");
-            if (character == '\r')
-            {
-                if (reader.Peek() == '\n')
-                {
-                    reader.Read();
-                    return (line.ToString(), "\r\n");
-                }
-                return (line.ToString(), "\r");
-            }
             line.Append((char)character);
+            character = reader.Read();
         }
-        throw new InvalidDataException("CSVY must begin with a YAML front matter marker.");
+        if (character < 0)
+            throw new InvalidDataException("CSVY must begin with a YAML front matter marker.");
+        var terminator = character == '\n' ? "\n" : "\r";
+        if (character == '\r' && reader.Peek() == '\n')
+        {
+            reader.Read();
+            terminator = "\r\n";
+        }
+        return (line.ToString(), terminator);
     }
 
     public CsvDataReader ToDataReader() => DataReader;
