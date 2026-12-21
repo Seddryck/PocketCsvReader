@@ -11,7 +11,7 @@ internal enum CsvIndexKind
 }
 
 internal sealed record CsvIndexStage(CsvIndexKind Kind, Func<bool, Func<CsvDataReader, RecordSelection>?> CreateSelector,
-    string? RequiredIndex, Func<FileStream, int, CsvIndexedReadPlan?>? Find = null,
+    string? RequiredIndex, Func<FileStream, int, CsvSharedHeader?, CsvIndexedReadPlan?>? Find = null,
     Func<string, BloomIndexSidecar.ProbeResult?>? Probe = null);
 
 internal sealed class CsvIndexPipeline<TPartition> : ICsvFileReaderFactory<TPartition>
@@ -30,6 +30,8 @@ internal sealed class CsvIndexPipeline<TPartition> : ICsvFileReaderFactory<TPart
         };
         return query.WithReaderFactory(new CsvIndexPipeline<TPartition>(stages));
     }
+
+    public bool SupportsSharedHeader => _stages.Any(stage => stage.Kind == CsvIndexKind.Sparse && stage.Find is not null);
 
     CsvFileReadPlan ICsvFileReaderFactory<TPartition>.PlanRead(PartitionedFile<TPartition> file)
     {
@@ -50,23 +52,25 @@ internal sealed class CsvIndexPipeline<TPartition> : ICsvFileReaderFactory<TPart
         return stamp is { } expected ? new(Validate: stream => ValidateBloomSource(stream, expected)) : default;
     }
 
-    CsvDataReader ICsvFileReaderFactory<TPartition>.CreateReader(PartitionedFile<TPartition> file, Stream stream, CsvProfile profile)
+    CsvDataReader ICsvFileReaderFactory<TPartition>.CreateReader(PartitionedFile<TPartition> file, Stream stream, CsvProfile profile, CsvSharedHeader? header)
     {
         var source = file.Opener is null && stream is FileStream { CanSeek: true } local ? local : null;
-        var (plan, select) = PlanRecords(source);
+        var (plan, select) = PlanRecords(source, header);
         var readerProfile = plan.HasValue ? profile.ForIndexSeeking(trackPosition: false) : profile;
         var reader = new CsvDataReader(stream, readerProfile, leaveOpen: true);
+        if (header is { InFile: false })
+            reader.SetHeaders(header.Names);
         return CsvSeekIndexLookup.Select(reader, select, stream, plan);
     }
 
-    private (CsvIndexedReadPlan? Plan, Func<CsvDataReader, RecordSelection> Select) PlanRecords(FileStream? source)
+    private (CsvIndexedReadPlan? Plan, Func<CsvDataReader, RecordSelection> Select) PlanRecords(FileStream? source, CsvSharedHeader? header)
     {
         int? bomLength = null;
         CsvIndexedReadPlan? plan = null;
         var selectors = new List<(CsvIndexKind Kind, Func<CsvDataReader, RecordSelection> Select)>();
         foreach (var stage in _stages)
         {
-            var found = Find(stage, source, ref bomLength);
+            var found = Find(stage, source, header, ref bomLength);
             if (found is { } candidates)
             {
                 plan = plan is { } current ? current.Intersect(candidates) : candidates;
@@ -119,7 +123,7 @@ internal sealed class CsvIndexPipeline<TPartition> : ICsvFileReaderFactory<TPart
         return null;
     }
 
-    private static CsvIndexedReadPlan? Find(CsvIndexStage stage, FileStream? source, ref int? bomLength)
+    private static CsvIndexedReadPlan? Find(CsvIndexStage stage, FileStream? source, CsvSharedHeader? header, ref int? bomLength)
     {
         if (stage.Find is not { } find)
             return null;
@@ -127,7 +131,7 @@ internal sealed class CsvIndexPipeline<TPartition> : ICsvFileReaderFactory<TPart
         {
             bomLength ??= SparseIndexSidecar.TryReadUtf8BomLength(source, out var length) ? length : -1;
             if (bomLength is int bytes && bytes >= 0)
-                return find(source, bytes);
+                return find(source, bytes, header);
         }
         if (stage.RequiredIndex is { } name)
             throw CsvSeekIndexLookup.UnsupportedSource(name);

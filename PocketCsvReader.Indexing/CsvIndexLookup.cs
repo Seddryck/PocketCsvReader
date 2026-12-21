@@ -12,20 +12,26 @@ public static class CsvIndexLookup
     {
         ArgumentNullException.ThrowIfNull(query);
         ArgumentNullException.ThrowIfNull(index);
-        if (!Supports(query.Profile))
+        if (query.RequiresAsyncSource || !SupportsSparse(query.Profile))
             throw UnsupportedSource();
 
         index = index.ResolveRuntimeParser(query.Profile.Parsers);
         var profile = CreateBuildProfile(query.Profile);
-        var configuration = GetConfiguration(profile, index.Key.ColumnOrdinal is null);
-        foreach (var file in query.EnumerateFiles())
+        foreach (var (file, header) in query.EnumerateWithSharedHeader(enabled: true))
         {
             if (file.Opener is not null)
                 throw UnsupportedSource();
 
+            var configuration = GetConfiguration(profile, index.Key.ColumnOrdinal is null, header);
             int ordinal = -1;
             SparseIndexSidecar.Build(file.Path, profile.ParserOptimizations.BufferSize, index, configuration,
-                (source, _) => new CsvDataReader(source, profile, leaveOpen: true),
+                (source, _) =>
+                {
+                    var reader = new CsvDataReader(source, profile, leaveOpen: true);
+                    if (header is { InFile: false })
+                        reader.SetHeaders(header.Names);
+                    return reader;
+                },
                 row =>
                 {
                     if (ordinal < 0)
@@ -51,10 +57,14 @@ public static class CsvIndexLookup
         var profile = query.Profile;
         index = index.ResolveRuntimeParser(profile.Parsers);
         var key = index.Key;
-        var configuration = GetConfiguration(profile, key.ColumnOrdinal is null);
-        return CsvSeekIndexLookup.WithLookup(query, CsvIndexKind.Sparse, CreateSelector, (source, _) =>
-            SparseIndexSidecar.Find(source, configuration, index, requested) is { } found ? ToReadPlan(found) : null,
-            index.RequiresIndex, IndexName);
+        var supported = !query.RequiresAsyncSource && SupportsSparse(profile);
+        if (!supported && index.RequiresIndex)
+            throw UnsupportedSource();
+
+        return CsvIndexPipeline<TPartition>.Add(query, new(CsvIndexKind.Sparse, CreateSelector,
+            index.RequiresIndex ? IndexName : null, Find: supported ? (source, _, header) =>
+                SparseIndexSidecar.Find(source, GetConfiguration(profile, key.ColumnOrdinal is null, header), index, requested)
+                    is { } found ? ToReadPlan(found) : null : null));
 
         Func<CsvDataReader, RecordSelection> CreateSelector(bool indexed)
         {
@@ -94,9 +104,11 @@ public static class CsvIndexLookup
     }
 
     internal static bool Supports(CsvProfile source)
+        => SupportsSparse(source) && (!source.Dialect.Header || source.Dialect.HeaderRepeat);
+
+    private static bool SupportsSparse(CsvProfile source)
         => Utf8RecordSource.Supports(source) && FlatFileIndexLookup.IsUncompressedUtf8(source)
-            && source.Dialect.CommentRows is not { Length: > 0 } && !source.ParserOptimizations.RowCountAtStart
-            && (!source.Dialect.Header || source.Dialect.HeaderRepeat);
+            && source.Dialect.CommentRows is not { Length: > 0 } && !source.ParserOptimizations.RowCountAtStart;
 
     private static CsvProfile CreateBuildProfile(CsvProfile source)
         => new(source.Dialect)
@@ -105,7 +117,7 @@ public static class CsvIndexLookup
             ParserOptimizations = source.ParserOptimizations with { TrackPosition = true }
         };
 
-    private static SourceConfiguration GetConfiguration(CsvProfile profile, bool usesHeaderNames)
+    private static SourceConfiguration GetConfiguration(CsvProfile profile, bool usesHeaderNames, CsvSharedHeader? header = null)
     {
         var dialect = profile.Dialect;
         string?[] settings = [
@@ -117,6 +129,9 @@ public static class CsvIndexLookup
         // A header name can resolve to a different column after empty cells are skipped.
         if (usesHeaderNames && dialect.Header && dialect.HeaderRows.Length > 1)
             settings = [.. settings, "skip-empty-multi-row-header-cells"];
+
+        if (header is not null)
+            settings = [.. settings, header.InFile.ToString(), .. header.Names];
 
         return new("csvConfigurationId", SparseIndexSidecar.Fingerprint(settings));
     }

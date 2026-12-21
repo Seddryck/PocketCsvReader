@@ -77,7 +77,7 @@ internal static class CsvSeekIndexLookup
             throw UnsupportedSource(indexName);
 
         return CsvIndexPipeline<TPartition>.Add(query,
-            new(kind, createSelector, required ? indexName : null, Find: supported ? find : null));
+            new(kind, createSelector, required ? indexName : null, Find: supported ? (source, bom, _) => find(source, bom) : null));
     }
 
     internal static CsvDataReader Select(CsvDataReader reader, IIndexKey key, SelectIndexField select)

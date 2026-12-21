@@ -5,10 +5,13 @@ namespace PocketCsvReader;
 // A skipped input contributes source row numbers but owns no stream.
 internal readonly record struct CsvFileReadPlan(int? SkippedRows = null, Action<Stream>? Validate = null);
 
+internal sealed record CsvSharedHeader(string[] Names, bool InFile);
+
 internal interface ICsvFileReaderFactory<TPartition>
 {
+    bool SupportsSharedHeader { get; }
     CsvFileReadPlan PlanRead(PartitionedFile<TPartition> file);
-    CsvDataReader CreateReader(PartitionedFile<TPartition> file, Stream stream, CsvProfile profile);
+    CsvDataReader CreateReader(PartitionedFile<TPartition> file, Stream stream, CsvProfile profile, CsvSharedHeader? header);
 }
 
 /// <summary>Discovers partitioned CSV files and creates independent readers over them.</summary>
@@ -82,7 +85,8 @@ public sealed class CsvFileQuery<TPartition>
     /// <summary>Creates a batch that starts opening matching files on the first read.</summary>
     public CsvBatchDataReader ToDataReader()
     {
-        if (_selection.HasFilters && Profile.Dialect.Header && !Profile.Dialect.HeaderRepeat)
+        if (_selection.HasFilters && Profile.Dialect.Header && !Profile.Dialect.HeaderRepeat
+            && ReaderFactory?.SupportsSharedHeader != true)
             throw new InvalidOperationException("Partition filtering requires a header in each file when headers are enabled.");
 
         if (!_selection.RequiresAsync)
@@ -105,11 +109,40 @@ public sealed class CsvFileQuery<TPartition>
 
     private IEnumerable<Func<CsvBatchDataReader.ReaderInput>> EnumerateInputs()
     {
-        foreach (var file in EnumerateFiles())
-            yield return () => OpenInput(file);
+        foreach (var (file, header) in EnumerateWithSharedHeader(ReaderFactory?.SupportsSharedHeader == true))
+            yield return () => OpenInput(file, header);
     }
 
-    private CsvBatchDataReader.ReaderInput OpenInput(PartitionedFile<TPartition> file)
+    internal IEnumerable<(PartitionedFile<TPartition> File, CsvSharedHeader? Header)> EnumerateWithSharedHeader(bool enabled)
+    {
+        using var files = EnumerateFiles().GetEnumerator();
+        if (!files.MoveNext())
+            yield break;
+
+        string[]? names = null;
+        PartitionedFile<TPartition>? first = null;
+        if (enabled && Profile.Dialect.Header && !Profile.Dialect.HeaderRepeat)
+        {
+            first = _selection.HasFilters ? _selection.FirstUnfilteredFile() : files.Current;
+            if (first is not null)
+            {
+                using var stream = first.Opener is { } open ? open() : File.OpenRead(first.Path);
+                using var reader = new CsvDataReader(stream, Profile.ForIndexSeeking(trackPosition: false), leaveOpen: true);
+                names = reader.ReadSourceHeader();
+            }
+        }
+
+        do
+        {
+            var file = files.Current;
+            bool inFile = first is not null && file.Path == first.Path;
+            yield return (file, names is null ? null : new CsvSharedHeader(names, inFile));
+            if (inFile)
+                first = null;
+        } while (files.MoveNext());
+    }
+
+    private CsvBatchDataReader.ReaderInput OpenInput(PartitionedFile<TPartition> file, CsvSharedHeader? header)
     {
         var plan = ReaderFactory?.PlanRead(file) ?? default;
         if (plan.SkippedRows is int skipped)
@@ -122,7 +155,7 @@ public sealed class CsvFileQuery<TPartition>
         try
         {
             plan.Validate?.Invoke(stream);
-            return CreateInput(file, stream);
+            return CreateInput(file, stream, header);
         }
         catch
         {
@@ -131,6 +164,6 @@ public sealed class CsvFileQuery<TPartition>
         }
     }
 
-    private CsvBatchDataReader.ReaderInput CreateInput(PartitionedFile<TPartition> file, Stream stream)
-        => new(stream, ReaderFactory is { } factory ? input => factory.CreateReader(file, input, Profile) : null);
+    private CsvBatchDataReader.ReaderInput CreateInput(PartitionedFile<TPartition> file, Stream stream, CsvSharedHeader? header = null)
+        => new(stream, ReaderFactory is { } factory ? input => factory.CreateReader(file, input, Profile, header) : null);
 }
