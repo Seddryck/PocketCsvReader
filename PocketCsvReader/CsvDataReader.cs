@@ -496,7 +496,7 @@ public partial class CsvDataReader : BaseDataReader<CsvProfile>, IUtf8DataRecord
         return CsvHeaders.GetFieldNames(CsvHeaders.Read(RecordSource!), Profile.Dialect);
     }
 
-    private void RegisterHeader(string?[][] headers) => SetHeaders(CsvHeaders.GetFieldNames(headers, Profile.Dialect));
+    private void RegisterHeader(string?[][] headers) => SetHeaders(CsvHeaders.GetFieldNames(headers, Profile.Dialect, Profile.Schema));
 
     internal void SetHeaders(string[] headers)
     {
