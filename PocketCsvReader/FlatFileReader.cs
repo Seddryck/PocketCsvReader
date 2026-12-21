@@ -158,6 +158,33 @@ public abstract partial class FlatFileReader<TProfile, TDataReader> : ReaderWith
             yield return row;
     }
 
+    /// <summary>Lazily maps each row using the concrete data reader.</summary>
+    /// <remarks>The callback runs sequentially and must not retain the current reader.</remarks>
+    public IEnumerable<T> To<T>(string filename, Func<TDataReader, T> mapper)
+    {
+        ArgumentNullException.ThrowIfNull(mapper);
+        CheckFileExists(filename);
+        return ReadMappedRows(() => ToDataReader(filename), mapper);
+    }
+
+    /// <summary>Lazily maps each row of a stream using the concrete data reader.</summary>
+    /// <remarks>The callback runs sequentially. Stream ownership follows the format's object mapping contract.</remarks>
+    public IEnumerable<T> To<T>(Stream stream, Func<TDataReader, T> mapper)
+    {
+        ArgumentNullException.ThrowIfNull(stream);
+        ArgumentNullException.ThrowIfNull(mapper);
+        return ReadMappedRows(() => CreateMappedDataReader(stream), mapper);
+    }
+
+    protected virtual TDataReader CreateMappedDataReader(Stream stream) => ToDataReader(stream);
+
+    private static IEnumerable<T> ReadMappedRows<T>(Func<TDataReader> createReader, Func<TDataReader, T> mapper)
+    {
+        using var reader = createReader();
+        while (reader.Read())
+            yield return mapper(reader);
+    }
+
     protected Stream OpenRead(string filename)
     {
         CheckFileExists(filename);

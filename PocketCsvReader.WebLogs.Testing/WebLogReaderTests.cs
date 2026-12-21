@@ -7,6 +7,28 @@ namespace PocketCsvReader.WebLogs.Testing;
 public class WebLogReaderTests
 {
     [Test]
+    public void To_TypedMapper_FileAndStream()
+    {
+        var reader = new CommonLogReader();
+        const string content = "127.0.0.1 - frank [10/Oct/2000:13:55:36 -0700] \"GET / HTTP/1.1\" 200 42\n127.0.0.1 - frank [10/Oct/2000:13:55:36 -0700] \"GET / HTTP/1.1\" 404 42\n";
+        var filename = Path.GetTempFileName();
+        try
+        {
+            File.WriteAllText(filename, content);
+            Assert.That(reader.To(filename, row => row.GetFieldValue<int>("StatusCode")).ToArray(), Is.EqualTo(new[] { 200, 404 }));
+            using var stream = new MemoryStream(Encoding.UTF8.GetBytes(content));
+            var values = reader.To(stream, row => row.GetFieldValue<int>("StatusCode"));
+            Assert.That(stream.CanRead, Is.True);
+            Assert.That(values.ToArray(), Is.EqualTo(new[] { 200, 404 }));
+            Assert.That(stream.CanRead, Is.False);
+        }
+        finally
+        {
+            File.Delete(filename);
+        }
+    }
+
+    [Test]
     public void ReadSchemaUsesTheCommonLayoutAndReadsOnlyW3cDirectives()
     {
         Assert.That(new CommonLogReader().ReadSchema().Columns.Count, Is.EqualTo(7));

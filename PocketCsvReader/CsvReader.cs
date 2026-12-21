@@ -104,6 +104,9 @@ namespace PocketCsvReader
 
         protected override bool SupportsDecodedInput => true;
 
+        protected override CsvDataReader CreateMappedDataReader(Stream stream)
+            => new(stream, Profile, leaveOpen: true);
+
         protected override CsvDataReader CreateDataReader(TextReader reader, bool leaveOpen)
             => new(reader, Profile, leaveOpen);
 

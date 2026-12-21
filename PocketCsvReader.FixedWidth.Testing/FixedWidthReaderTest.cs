@@ -8,6 +8,32 @@ namespace PocketCsvReader.FixedWidth.Testing;
 public class FixedWidthReaderTest
 {
     [Test]
+    public void To_TypedMapper_FileAndStream()
+    {
+        var reader = new FixedWidthReaderBuilder()
+            .WithLineTerminator("\n")
+            .WithField("Id", 0, 2, FixedWidthPadding.Left, '0')
+            .WithField("Name", 2, 5)
+            .Build();
+        const string content = "01Ada  \n02Grace";
+        var filename = Path.GetTempFileName();
+        try
+        {
+            File.WriteAllText(filename, content);
+            Assert.That(reader.To(filename, row => row.GetFieldValue<int>("Id")).ToArray(), Is.EqualTo(new[] { 1, 2 }));
+            using var stream = new MemoryStream(Encoding.UTF8.GetBytes(content));
+            var values = reader.To(stream, row => row.GetFieldValue<int>("Id"));
+            Assert.That(stream.CanRead, Is.True);
+            Assert.That(values.ToArray(), Is.EqualTo(new[] { 1, 2 }));
+            Assert.That(stream.CanRead, Is.False);
+        }
+        finally
+        {
+            File.Delete(filename);
+        }
+    }
+
+    [Test]
     public void ReadSchemaDescribesConfiguredFieldsAndTypes()
     {
         ISchemaResult result = new FixedWidthReaderBuilder()

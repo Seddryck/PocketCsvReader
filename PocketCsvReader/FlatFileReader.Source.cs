@@ -130,6 +130,13 @@ public abstract partial class FlatFileReader<TProfile, TDataReader>
     protected virtual TDataReader GetSourceRecord(IAsyncDataReader rows)
         => (TDataReader)((FlatFileBatchDataReader)rows).Current;
 
+    /// <summary>Lazily maps each row from a source using the concrete data reader.</summary>
+    public IEnumerable<T> To<T>(ReaderSource source, Func<TDataReader, T> mapper)
+        => MapSourceRows(source, mapper);
+
+    /// <summary>Lazily maps each row from the bound source using the concrete data reader.</summary>
+    public IEnumerable<T> To<T>(Func<TDataReader, T> mapper) => To(BoundSource, mapper);
+
     protected IEnumerable<T> MapSourceRows<T>(ReaderSource source, Func<TDataReader, T> mapper,
         CancellationToken cancellationToken = default)
     {

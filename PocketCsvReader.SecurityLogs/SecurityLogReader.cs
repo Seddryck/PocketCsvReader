@@ -23,29 +23,29 @@ public abstract class SecurityLogReader : FlatFileReader<SecurityLogProfile, Sec
     protected override SecurityLogDataReader CreateDataReader(TextReader reader, bool leaveOpen)
         => new(reader, Profile, leaveOpen);
 
-    public IEnumerable<T> To<T>(string filename, Func<SecurityLogDataReader, T>? mapper = null)
-        => ReadObjects(OpenRead(filename), mapper);
+    public new IEnumerable<T> To<T>(string filename, Func<SecurityLogDataReader, T>? mapper = null)
+        => mapper is null ? ReadObjects<T>(OpenRead(filename)) : base.To(filename, mapper);
 
-    public IEnumerable<T> To<T>(Stream stream, Func<SecurityLogDataReader, T>? mapper = null)
-        => ReadObjects(stream, mapper);
+    public new IEnumerable<T> To<T>(Stream stream, Func<SecurityLogDataReader, T>? mapper = null)
+        => mapper is null ? ReadObjects<T>(stream) : base.To(stream, mapper);
 
-    public IEnumerable<T> To<T>(ReaderSource source, Func<SecurityLogDataReader, T>? mapper = null)
+    public new IEnumerable<T> To<T>(ReaderSource source, Func<SecurityLogDataReader, T>? mapper = null)
     {
         ConstructorInfo? constructor = null;
         return MapSourceRows(source, mapper ??
             (record => InvokeConstructor<T>(constructor ??= ResolveConstructor<T>(record.FieldCount), record)));
     }
 
-    public IEnumerable<T> To<T>(Func<SecurityLogDataReader, T>? mapper = null) => To(BoundSource, mapper);
+    public new IEnumerable<T> To<T>(Func<SecurityLogDataReader, T>? mapper = null) => To(BoundSource, mapper);
 
-    private IEnumerable<T> ReadObjects<T>(Stream stream, Func<SecurityLogDataReader, T>? mapper)
+    private IEnumerable<T> ReadObjects<T>(Stream stream)
     {
         using var reader = ToDataReader(stream);
         ConstructorInfo? constructor = null;
         while (reader.Read())
         {
-            constructor ??= mapper is null ? ResolveConstructor<T>(reader.FieldCount) : null;
-            yield return mapper is not null ? mapper(reader) : InvokeConstructor<T>(constructor!, reader);
+            constructor ??= ResolveConstructor<T>(reader.FieldCount);
+            yield return InvokeConstructor<T>(constructor, reader);
         }
     }
 

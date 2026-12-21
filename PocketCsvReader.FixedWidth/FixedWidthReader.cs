@@ -35,27 +35,27 @@ public sealed class FixedWidthReader : FlatFileReader<FixedWidthProfile, FixedWi
     public SchemaResult ReadSchema()
         => SchemaResult.FromLayout(Profile.Descriptor.Fields.Select(field => field.Name), Profile.Schema, includeComputed: true);
 
-    public IEnumerable<T> To<T>(string filename, Func<FixedWidthDataReader, T>? mapper = null)
-        => ReadObjects(OpenRead(filename), mapper);
+    public new IEnumerable<T> To<T>(string filename, Func<FixedWidthDataReader, T>? mapper = null)
+        => mapper is null ? ReadObjects<T>(OpenRead(filename)) : base.To(filename, mapper);
 
-    public IEnumerable<T> To<T>(Stream stream, Func<FixedWidthDataReader, T>? mapper = null)
-        => ReadObjects(stream, mapper);
+    public new IEnumerable<T> To<T>(Stream stream, Func<FixedWidthDataReader, T>? mapper = null)
+        => mapper is null ? ReadObjects<T>(stream) : base.To(stream, mapper);
 
-    public IEnumerable<T> To<T>(ReaderSource source, Func<FixedWidthDataReader, T>? mapper = null)
+    public new IEnumerable<T> To<T>(ReaderSource source, Func<FixedWidthDataReader, T>? mapper = null)
     {
         ConstructorInfo? constructor = null;
         return MapSourceRows(source, mapper ??
             (record => InvokeConstructor<T>(constructor ??= ResolveConstructor<T>(record.FieldCount), record)));
     }
 
-    public IEnumerable<T> To<T>(Func<FixedWidthDataReader, T>? mapper = null) => To(BoundSource, mapper);
+    public new IEnumerable<T> To<T>(Func<FixedWidthDataReader, T>? mapper = null) => To(BoundSource, mapper);
 
-    private IEnumerable<T> ReadObjects<T>(Stream stream, Func<FixedWidthDataReader, T>? mapper)
+    private IEnumerable<T> ReadObjects<T>(Stream stream)
     {
         using var reader = ToDataReader(stream);
-        var constructor = mapper is null ? ResolveConstructor<T>(reader.FieldCount) : null;
+        var constructor = ResolveConstructor<T>(reader.FieldCount);
         while (reader.Read())
-            yield return mapper is not null ? mapper(reader) : InvokeConstructor<T>(constructor!, reader);
+            yield return InvokeConstructor<T>(constructor, reader);
     }
 
     private static ConstructorInfo ResolveConstructor<T>(int fieldCount)

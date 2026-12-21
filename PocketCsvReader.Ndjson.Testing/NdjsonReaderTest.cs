@@ -15,6 +15,28 @@ namespace PocketCsvReader.Ndjson.Testing;
 public class NdjsonReaderTest
 {
     [Test]
+    public void To_TypedMapper_FileAndStream()
+    {
+        var reader = new NdjsonReader(new NdjsonProfile("\n"));
+        const string content = "{\"id\":1}\n{\"id\":2}";
+        var filename = Path.GetTempFileName();
+        try
+        {
+            File.WriteAllText(filename, content);
+            Assert.That(reader.To(filename, row => row.GetFieldValue<int>("id")).ToArray(), Is.EqualTo(new[] { 1, 2 }));
+            using var stream = new MemoryStream(Encoding.UTF8.GetBytes(content));
+            var values = reader.To(stream, row => row.GetFieldValue<int>("id"));
+            Assert.That(stream.CanRead, Is.True);
+            Assert.That(values.ToArray(), Is.EqualTo(new[] { 1, 2 }));
+            Assert.That(stream.CanRead, Is.False);
+        }
+        finally
+        {
+            File.Delete(filename);
+        }
+    }
+
+    [Test]
     public async Task ToDbDataReader_ExposesNdjsonRecords()
     {
         await using var reader = new NdjsonReader(new NdjsonProfile("\n"))
