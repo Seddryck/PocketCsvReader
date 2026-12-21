@@ -125,6 +125,10 @@ jobs:
             artifact: fixed-width
             project: PocketCsvReader.FixedWidth.Testing/PocketCsvReader.FixedWidth.Testing.csproj
             include: '[PocketCsvReader.FixedWidth]*'
+          - name: PocketCsvReader.Csvy
+            artifact: csvy
+            project: PocketCsvReader.Csvy.Testing/PocketCsvReader.Csvy.Testing.csproj
+            include: '[PocketCsvReader.Csvy]*'
           - name: PocketCsvReader.Markdown
             artifact: markdown
             project: PocketCsvReader.Markdown.Testing/PocketCsvReader.Markdown.Testing.csproj
@@ -330,6 +334,12 @@ jobs:
           - name: PocketCsvReader.FixedWidth
             artifact: fixed-width
             project: PocketCsvReader.FixedWidth/PocketCsvReader.FixedWidth.csproj
+          - name: PocketCsvReader.Frictionless
+            artifact: frictionless
+            project: PocketCsvReader.Frictionless/PocketCsvReader.Frictionless.csproj
+          - name: PocketCsvReader.Csvy
+            artifact: csvy
+            project: PocketCsvReader.Csvy/PocketCsvReader.Csvy.csproj
           - name: PocketCsvReader.Markdown
             artifact: markdown
             project: PocketCsvReader.Markdown/PocketCsvReader.Markdown.csproj
