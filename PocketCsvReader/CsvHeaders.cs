@@ -26,13 +26,19 @@ internal static class CsvHeaders
         }
 
         var ensureUniqueFallback = (dialect.Header && headers.Length == 1) || indexedFields is not null;
+        CompleteMissingFieldNames(names, dialect.Header ? 1 : 0, ensureUniqueFallback);
+        return names;
+    }
+
+    private static void CompleteMissingFieldNames(string[] names, int firstOrdinal, bool ensureUniqueFallback)
+    {
         HashSet<string>? usedNames = null;
         for (var i = 0; i < names.Length; i++)
         {
             if (!string.IsNullOrWhiteSpace(names[i]))
                 continue;
 
-            var positionalName = $"field_{(dialect.Header ? i + 1 : i)}";
+            var positionalName = $"field_{i + firstOrdinal}";
             if (!ensureUniqueFallback)
             {
                 names[i] = positionalName;
@@ -46,8 +52,6 @@ internal static class CsvHeaders
                 candidate = $"{positionalName}_{suffix++}";
             names[i] = candidate;
         }
-
-        return names;
     }
 
     private static void ReadFieldNames(string?[][] headers, string[] names, string headerJoin)
