@@ -69,7 +69,7 @@ Use the single-file row processing option when converting records into objects o
 The existing file-level option is also available under its original name, `WithBatchParallelism`.
 
 
-Use `WithParallelRowProcessing` with `To<T>`, `ToAsync<T>`, `MapRows`, or `MapRowsAsync`. The ordinary `ToDataReader` cursor stays sequential within each input. Row filters and position tracking use sequential mapping. A mapping callback can run concurrently with callbacks for other records. Return values you own, and access the current record only during the callback.
+Use `WithParallelRowProcessing` with `To<T>`, `ToAsync<T>`, `MapRows`, or `MapRowsAsync`. The ordinary `ToDataReader` cursor stays sequential within each input. Row filters and position tracking use sequential mapping. A span mapper or MapRows callback can run concurrently with callbacks for other records. The typed data-reader delegate passed directly to To runs sequentially. Return values you own, and access the current record only during the callback.
 
 
 ```csharp

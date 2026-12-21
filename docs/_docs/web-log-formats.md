@@ -65,7 +65,7 @@ foreach (var entry in new CommonLogReader().ToCommonLog("access.log"))
 
 Timestamps are parsed using the CLF pattern `dd/MMM/yyyy:HH:mm:ss zzz` and invariant culture, preserving the original UTC offset (for example, `-0700`). Numbers also use invariant culture. Invalid typed values throw `FormatException`; numbers outside their target type's range throw `OverflowException` during enumeration.
 
-Both filename and `Stream` overloads return `IEnumerable<CommonLog>`. Records are parsed as enumeration advances; the reader disposes its input when enumeration completes, fails, or the enumerator is disposed early. The extension-reader filename overload opens the file when called, so enumerate the result and dispose the enumerator (for example, with `foreach`). The existing `To<T>()` remains available for custom models and mappers.
+Both filename and `Stream` overloads return `IEnumerable<CommonLog>`. Records are parsed as enumeration advances; the reader disposes its input when enumeration completes, fails, or the enumerator is disposed early. The constructor-based filename overload opens the file when called, while a typed-reader delegate opens the file when enumeration begins. Dispose the enumerator (for example, with `foreach`). The existing `To<T>()` remains available for custom models and mappers.
 
 ## Combined Log Format
 

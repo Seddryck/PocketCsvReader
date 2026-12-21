@@ -8,6 +8,30 @@ namespace PocketCsvReader.Json.Testing;
 public class JsonReaderTests
 {
     [Test]
+    public void To_ExplicitNullMapper_UsesExistingConstructorMapping()
+    {
+        var source = ReaderSource.From(Encoding.UTF8.GetBytes("[{\"Id\":42}]"));
+        var reader = new JsonReader();
+        var bound = new JsonReaderBuilder().From(source).Build();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(reader.To<ValueTuple<int>>(source).Single().Item1, Is.EqualTo(42));
+            Assert.That(reader.To<ValueTuple<int>>(source, null).Single().Item1, Is.EqualTo(42));
+            Assert.That(bound.To<ValueTuple<int>>(mapper: null).Single().Item1, Is.EqualTo(42));
+        });
+    }
+
+    [Test]
+    public void To_TypedMapper_MapsJsonObjectsAndTableRows()
+    {
+        using var objects = new MemoryStream(Encoding.UTF8.GetBytes("[{\"id\":1},{\"id\":2}]"));
+        using var table = new MemoryStream(Encoding.UTF8.GetBytes("[[\"id\"],[1],[2]]"));
+        Assert.That(new JsonReader().To(objects, row => row.GetFieldValue<int>("id")).ToArray(), Is.EqualTo(new[] { 1, 2 }));
+        Assert.That(new JsonTableReader().To(table, row => row.GetFieldValue<int>("id")).ToArray(), Is.EqualTo(new[] { 1, 2 }));
+    }
+
+    [Test]
     public void RootObject_ProducesSingleLabeledRow()
     {
         using var reader = CreateReader("{\"id\":1,\"name\":\"Ada\",\"active\":true,\"missing\":null}");

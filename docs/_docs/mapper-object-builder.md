@@ -3,7 +3,42 @@ title: Map rows to objects
 tags: [configuration]
 ---
 
-Use `CsvReader.To<T>` to turn CSV rows into application objects. A `SpanMapper<T>` decides how each row becomes an object; `SpanObjectBuilder<T>` provides a mapper that parses fields and passes them to a public constructor of `T`.
+Use `To<T>` to turn records into application objects. CSV, fixed-width, web-log, NDJSON, key-value, JSON, and security-log readers support a typed data-reader delegate for each row. CSV also supports `SpanMapper<T>` and `SpanObjectBuilder<T>` for positional mapping.
+
+## Map fields by name
+
+A one-argument mapper receives the concrete data reader for the current row. Use its named or ordinal field access, including configured parsers and formats. The return type is inferred from the callback.
+
+```csharp
+var csv = new CsvReaderBuilder()
+    .WithDialect(d => d.WithHeader())
+    .Build();
+
+var people = csv.To("people.csv", row => new Person
+{
+    Id = row.GetFieldValue<int>("ID"),
+    Name = row.GetFieldValue<string>("Full Name")
+});
+```
+
+The same `To(source, row => ...)` call works with a filename, stream, or `ReaderSource`, and the bound-source overload takes only the mapper. Mapping is lazy and callbacks run sequentially in source order. The current reader is valid only during the callback.
+
+To enrich existing objects from another file, resolve the object using a key from the current row and return that same object after assigning its new value.
+
+```csharp
+var peopleById = people.ToDictionary(p => p.Id);
+var updatedPeople = csv.To("contact.csv", row =>
+{
+    var person = peopleById[row.GetFieldValue<int>("ID")];
+    person.EmailAddress = row.GetFieldValue<string>("Email");
+    return person;
+}).ToList();
+```
+
+The caller controls lookup behavior and property assignment. Enumerating contact rows updates the existing people. The result contains the updated objects in contact-file order.
+
+CSV's stream overload leaves the supplied stream open. The other flat-file readers dispose legacy stream inputs on completion or early termination. Use `ReaderSource.From(stream, leaveOpen: true)` to retain ownership explicitly across formats.
+
 
 ## Example: import customer orders
 

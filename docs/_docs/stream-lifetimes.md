@@ -23,7 +23,7 @@ These examples describe 2.x overloads that take paths, streams, or factory seque
 | CSV `To<T>` | Lazy object enumeration | Left open; caller owns it |
 | CSV `ToAsync<T>` | Lazy async enumeration | Left open; caller owns it |
 | Shared arrays/dictionaries/dynamic outputs | Reader created during enumeration | Closed when enumeration completes, fails, or is disposed |
-| Extension-reader `To<T>` | Data-reader mapper; filename may open when called | Closed by its enumerator |
+| Extension-reader `To<T>` | Data-reader mapper; constructor-based filename mapping may open when called | Closed by its enumerator |
 | `ToCommonLog` / `ToCombinedLog` | Typed extension-reader enumeration | Closed by its enumerator |
 | `ToDataTable` | Entire table read during the call | Closed during the call |
 | CSV batch data reader | First input opened during construction | Inputs closed as batch advances/disposes |

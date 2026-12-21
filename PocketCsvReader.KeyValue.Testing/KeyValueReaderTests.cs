@@ -7,6 +7,43 @@ namespace PocketCsvReader.KeyValue.Testing;
 public class KeyValueReaderTests
 {
     [Test]
+    public void To_ExplicitNullMapper_UsesExistingConstructorMapping()
+    {
+        var source = ReaderSource.From(Encoding.UTF8.GetBytes("Id:42"));
+        var reader = new LtsvReaderBuilder().Build();
+        var bound = new LtsvReaderBuilder().From(source).Build();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(reader.To<ValueTuple<int>>(source).Single().Item1, Is.EqualTo(42));
+            Assert.That(reader.To<ValueTuple<int>>(source, null).Single().Item1, Is.EqualTo(42));
+            Assert.That(bound.To<ValueTuple<int>>(mapper: null).Single().Item1, Is.EqualTo(42));
+        });
+    }
+
+    [Test]
+    public void To_TypedMapper_FileAndStream()
+    {
+        var reader = new LtsvReaderBuilder().Build();
+        const string content = "id:1\tname:Ada\nname:Grace\tid:2";
+        var filename = Path.GetTempFileName();
+        try
+        {
+            File.WriteAllText(filename, content);
+            Assert.That(reader.To(filename, row => row.GetFieldValue<int>("id")).ToArray(), Is.EqualTo(new[] { 1, 2 }));
+            using var stream = new MemoryStream(Encoding.UTF8.GetBytes(content));
+            var values = reader.To(stream, row => row.GetFieldValue<int>("id"));
+            Assert.That(stream.CanRead, Is.True);
+            Assert.That(values.ToArray(), Is.EqualTo(new[] { 1, 2 }));
+            Assert.That(stream.CanRead, Is.False);
+        }
+        finally
+        {
+            File.Delete(filename);
+        }
+    }
+
+    [Test]
     public async Task ToDbDataReader_ExposesKeyValueRecords()
     {
         await using var reader = new LtsvReaderBuilder().Build()
