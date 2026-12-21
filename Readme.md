@@ -1,6 +1,6 @@
 # PocketCsvReader
 
-PocketCsvReader reads CSV and other structured text through forward-only data readers and streaming row outputs. Optional packages support JSON/JSONC, NDJSON, fixed-width, Markdown tables, LTSV, logfmt, web logs, and security logs. The projects target .NET 8, 9, and 10.
+PocketCsvReader reads CSV and other structured text through forward-only data readers and streaming row outputs. Optional packages support CSVY, JSON/JSONC, NDJSON, fixed-width, Markdown tables, LTSV, logfmt, web logs, and security logs. The projects target .NET 8, 9, and 10.
 
 [Documentation](https://seddryck.github.io/PocketCsvReader/docs/why-pocketcsvreader/) · [Installation](https://seddryck.github.io/PocketCsvReader/docs/installation/) · [Contributing](contributing.md)
 
@@ -9,6 +9,8 @@ PocketCsvReader reads CSV and other structured text through forward-only data re
 | Package | Purpose |
 | --- | --- |
 | `PocketCsvReader` | CSV/TSV and shared APIs |
+| `PocketCsvReader.Frictionless` | Native Frictionless Data Package v2 table configuration |
+| `PocketCsvReader.Csvy` | Streaming CSVY with YAML metadata |
 | `PocketCsvReader.Json` | JSON and JSONC with projection and stable field layout for object records |
 | `PocketCsvReader.Ndjson` | NDJSON with projection and stable field layout for object records |
 | `PocketCsvReader.Indexing` | [Indexed lookups](https://seddryck.github.io/PocketCsvReader/docs/indexing/) with sparse, Bloom, zone map, hash, bitmap, and inverted indexes, plus an opt-in scan fallback |
@@ -50,3 +52,34 @@ while (reader.Read())
 See [output models](https://seddryck.github.io/PocketCsvReader/docs/output-models/), [reader filtering](https://seddryck.github.io/PocketCsvReader/docs/reader-filtering/), [object mapping](https://seddryck.github.io/PocketCsvReader/docs/mapper-object-builder/), [async reading](https://seddryck.github.io/PocketCsvReader/docs/async-reading/), [inference](https://seddryck.github.io/PocketCsvReader/docs/schema-inference/), and [performance guidance](https://seddryck.github.io/PocketCsvReader/docs/parser-optimizations/) for complete behavior and limitations.
 
 Shared ownership, null, conversion, and performance contracts have their authoritative home in the documentation rather than duplicated README sections.
+
+## CSVY and Frictionless metadata
+
+Install `PocketCsvReader.Csvy` to open a CSV file with Frictionless YAML front matter. The reader exposes the native Data Package v2 resource metadata and streams data through the CSV reader.
+
+```csharp
+using PocketCsvReader.Csvy;
+
+using var csvy = CsvyReader.Open("measurements.csvy");
+Console.WriteLine(csvy.Metadata.Name);
+var reader = csvy.DataReader;
+while (reader.Read())
+    Console.WriteLine(reader.GetValue(0));
+```
+
+Files use UTF-8 by default, with byte-order-mark detection. Pass an explicit `Encoding` to read another encoding. Stream inputs can be non-seekable; use `leaveOpen: true` to retain ownership of a supplied stream. If the front matter omits the dialect, the reader uses the opening marker's line ending and default CSV dialect settings.
+
+For standalone resource metadata independent of CSVY framing, install `PocketCsvReader.Frictionless` and construct a CSV profile directly.
+
+```csharp
+using Packata.DataPackage;
+using Packata.DataPackage.Serialization;
+using PocketCsvReader;
+using PocketCsvReader.Frictionless;
+
+using var descriptor = File.OpenRead("resource.yaml");
+var resource = new DataPackageFactory().LoadResourceFromStream(descriptor, SerializationFormat.Yaml);
+var reader = new CsvReader(FrictionlessProfile.Create(resource));
+```
+
+The adapter maps field types, numeric and temporal formats, missing-value tokens and delimited dialect properties. Structured fields (including array, object and geometry values) are exposed as text. It uses field names or ordinals according to the schema's matching mode. Data validation constraints remain available in the native metadata. Missing-value sequences follow PocketCsvReader's existing unquoted-token semantics. Multi-character delimiters and non-bare numeric formats are unsupported.

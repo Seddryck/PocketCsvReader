@@ -22,6 +22,8 @@ $packageIds = @(
     'PocketCsvReader.Avro',
     'PocketCsvReader.Parquet',
     'PocketCsvReader.FixedWidth',
+    'PocketCsvReader.Frictionless',
+    'PocketCsvReader.Csvy',
     'PocketCsvReader.Markdown',
     'PocketCsvReader.Extractors',
     'PocketCsvReader.Media',

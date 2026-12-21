@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <PackageId>PocketCsvReader.Csvy</PackageId>
+    <Description>Streams CSVY files with Frictionless YAML front matter using PocketCsvReader.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\PocketCsvReader.Frictionless\PocketCsvReader.Frictionless.csproj" />
+  </ItemGroup>
+</Project>

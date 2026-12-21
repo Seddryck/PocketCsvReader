@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <PackageId>PocketCsvReader.Frictionless</PackageId>
+    <Description>Maps native Frictionless Data Package v2 table descriptors to PocketCsvReader configuration.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\PocketCsvReader\PocketCsvReader.csproj" />
+    <PackageReference Include="Packata.DataPackage" Version="1.67.0" />
+  </ItemGroup>
+</Project>
