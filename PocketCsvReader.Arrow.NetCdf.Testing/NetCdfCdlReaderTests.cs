@@ -34,6 +34,20 @@ public sealed class NetCdfCdlReaderTests
         """;
 
     [Test]
+    public async Task TypedMapping_UsesConcreteArrowReaderAcrossBatches()
+    {
+        var reader = new NetCdfCdlReader(new() { BatchSize = 1 });
+        var source = ReaderSource.Text(Weather);
+        static float Map(ArrowDataReader row) => row.GetFloat(row.GetOrdinal("temperature"));
+        var expected = new[] { 18.5f, 19.0f, 17.2f, 18.1f };
+        Assert.That(reader.To(source, row => Map(row)).ToArray(), Is.EqualTo(expected));
+        var actual = new List<float>();
+        await foreach (var value in reader.ToAsync(source, row => Map(row)))
+            actual.Add(value);
+        Assert.That(actual, Is.EqualTo(expected));
+    }
+
+    [Test]
     public async Task ReaderSourceTests_ReadsDecodedCdlThroughTheSameParser()
     {
         using var stream = await new NetCdfCdlReader().ToArrowStreamAsync(ReaderSource.Text(Weather));

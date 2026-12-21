@@ -6,6 +6,23 @@ namespace PocketCsvReader.WebLogs.Testing;
 
 public class WebLogReaderTests
 {
+    [TestCase(true)]
+    [TestCase(false)]
+    public async Task TypedMapping_UsesConcreteWebLogReaderVariants(bool combined)
+    {
+        WebLogReader reader = combined ? new CombinedLogReader() : new W3cExtendedLogReader();
+        string content = combined
+            ? "127.0.0.1 - frank [10/Oct/2000:13:55:36 -0700] \"GET / HTTP/1.1\" 200 42 \"-\" \"agent\"\n"
+            : "#Version: 1.0\n#Fields: date time sc-status\n2026-01-01 12:00:00 200\n";
+        var source = ReaderSource.From(Encoding.UTF8.GetBytes(content));
+        int Map(WebLogDataReader row) => row.GetFieldValue<int>(combined ? "StatusCode" : "sc-status");
+        Assert.That(reader.To(source, row => Map(row)).Single(), Is.EqualTo(200));
+        await using var rows = reader.ToAsync(source, Map).GetAsyncEnumerator();
+        Assert.That(await rows.MoveNextAsync(), Is.True);
+        Assert.That(rows.Current, Is.EqualTo(200));
+        Assert.That(await rows.MoveNextAsync(), Is.False);
+    }
+
     [Test]
     public async Task ToAsync_TypedMapper_MatchesSynchronousMapping()
     {

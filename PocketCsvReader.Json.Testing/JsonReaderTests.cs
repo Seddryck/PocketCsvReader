@@ -8,6 +8,20 @@ namespace PocketCsvReader.Json.Testing;
 public class JsonReaderTests
 {
     [Test]
+    public async Task TypedMapping_UsesConcreteJsonTableReader()
+    {
+        var source = ReaderSource.Text("[[\"id\"],[1],[2]]");
+        var reader = new JsonTableReader();
+        static int Map(JsonTableDataReader row) => row.GetFieldValue<int>("id");
+        var expected = new[] { 1, 2 };
+        Assert.That(reader.To(source, row => Map(row)).ToArray(), Is.EqualTo(expected));
+        var actual = new List<int>();
+        await foreach (var value in reader.ToAsync(source, Map))
+            actual.Add(value);
+        Assert.That(actual, Is.EqualTo(expected));
+    }
+
+    [Test]
     public async Task ToAsync_TypedMapper_MapsObjects()
     {
         var reader = new JsonReader();

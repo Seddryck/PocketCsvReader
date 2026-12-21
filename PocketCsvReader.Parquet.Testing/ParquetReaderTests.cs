@@ -10,6 +10,45 @@ namespace PocketCsvReader.Parquet.Testing;
 public class ParquetReaderTests
 {
     [Test]
+    public async Task TypedMapping_UsesConcreteReaderAcrossNestedFields()
+    {
+        var parquet = new ParquetReader();
+        var source = ReaderSource.From(() => CreateStructFile());
+        static (int Id, long? Zip) Map(ParquetDataReader row)
+        {
+            int zip = row.GetOrdinal("Shipping.Region.Zip");
+            return (row.GetInt32(0), row.IsDBNull(zip) ? null : row.GetInt64(zip));
+        }
+        var expected = new (int, long?)[] { (1, 67890), (2, null), (3, null), (4, 98765) };
+        Assert.That(parquet.To(source, row => Map(row)).ToArray(), Is.EqualTo(expected));
+        var actual = new List<(int, long?)>();
+        await foreach (var row in parquet.ToAsync(source, Map))
+            actual.Add(row);
+        Assert.That(actual, Is.EqualTo(expected));
+        var scalar = ReaderSource.From(() => CreateFile());
+        Assert.That(parquet.To<ParquetRow>(scalar, null).First(), Is.EqualTo(new ParquetRow(1, "same", null)));
+        await using var defaults = parquet.ToAsync<ParquetRow>(scalar).GetAsyncEnumerator();
+        Assert.That(await defaults.MoveNextAsync(), Is.True);
+        Assert.That(defaults.Current, Is.EqualTo(new ParquetRow(1, "same", null)));
+    }
+
+    [Test]
+    public async Task TypedMapping_AsyncFactoryAndEarlyTermination()
+    {
+        using var file = CreateFile();
+        using var input = new AsyncOnlyParquetInput(file.ToArray());
+        var parquet = new ParquetReader();
+        await using (var rows = parquet.ToAsync(ReaderSource.From(_ => ValueTask.FromResult<Stream>(input)),
+            (ParquetDataReader row) => row.GetInt32(0)).GetAsyncEnumerator())
+        {
+            Assert.That(input.AsyncReads, Is.Zero);
+            Assert.That(await rows.MoveNextAsync(), Is.True);
+            Assert.That(rows.Current, Is.EqualTo(1));
+            Assert.That(input.AsyncReads, Is.Positive);
+        }
+        Assert.That(input.CanRead, Is.False);
+    }
+    [Test]
     public async Task RowReaderContract_ParquetMapsNullableColumnsAndExposesArrow()
     {
         IRowReader parquet = new ParquetReader();

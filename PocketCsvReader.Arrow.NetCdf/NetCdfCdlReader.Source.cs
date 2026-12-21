@@ -4,16 +4,16 @@ using Apache.Arrow.Ipc;
 
 namespace PocketCsvReader.Arrow.NetCdf;
 
-public sealed partial class NetCdfCdlReader : IRowReader
+public sealed partial class NetCdfCdlReader : DbRowReader<ArrowDataReader>
 {
     public ArrowDataReader ToDataReader(ReaderSource source) => new(ToArrowStream(source));
 
-    public DbDataReader ToDbDataReader(ReaderSource source) => ToDataReader(source);
+    public override DbDataReader ToDbDataReader(ReaderSource source) => ToDataReader(source);
 
     public async ValueTask<ArrowDataReader> ToDataReaderAsync(ReaderSource source, CancellationToken cancellationToken = default)
         => new(await ToArrowStreamAsync(source, cancellationToken).ConfigureAwait(false));
 
-    public async ValueTask<DbDataReader> ToDbDataReaderAsync(ReaderSource source, CancellationToken cancellationToken = default)
+    public override async ValueTask<DbDataReader> ToDbDataReaderAsync(ReaderSource source, CancellationToken cancellationToken = default)
         => await ToDataReaderAsync(source, cancellationToken).ConfigureAwait(false);
 
     public IArrowArrayStream ToArrowStream(ReaderSource source)
