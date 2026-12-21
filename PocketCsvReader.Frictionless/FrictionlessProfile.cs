@@ -29,9 +29,10 @@ public static class FrictionlessProfile
     public static CsvProfile Create(Resource resource)
     {
         ArgumentNullException.ThrowIfNull(resource);
+        var dialect = MapDialect(resource.Dialect ?? new TableDelimitedDialect());
         return new CsvProfile(
-            MapDialect(resource.Dialect ?? new TableDelimitedDialect()),
-            resource.Schema is null ? null : MapSchema(resource.Schema),
+            dialect,
+            resource.Schema is null ? null : MapSchema(resource.Schema, matchByOrdinal: !dialect.Header),
             new ResourceDescriptorBuilder().WithEncoding(resource.Encoding)
                 .WithCompression(resource.Compression).Build());
     }
@@ -70,9 +71,12 @@ public static class FrictionlessProfile
     }
 
     public static SchemaDescriptor? MapSchema(Schema schema)
+        => MapSchema(schema, matchByOrdinal: false);
+
+    private static SchemaDescriptor? MapSchema(Schema schema, bool matchByOrdinal)
     {
         ArgumentNullException.ThrowIfNull(schema);
-        ISchemaDescriptorBuilder builder = schema.FieldsMatch == FieldsMatching.Exact
+        ISchemaDescriptorBuilder builder = matchByOrdinal || schema.FieldsMatch == FieldsMatching.Exact
             ? new SchemaDescriptorBuilder().Indexed()
             : new SchemaDescriptorBuilder().Named();
         foreach (var field in schema.Fields)

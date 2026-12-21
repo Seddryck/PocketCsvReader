@@ -78,6 +78,21 @@ public class CsvProjectionTests
         Assert.That(row.GetFieldValue<int>(1), Is.EqualTo(1));
     }
 
+    [TestCase(true, new[] { "Actual", "Second" })]
+    [TestCase(false, new[] { "field_1", "field_1_2" })]
+    public void FieldNamesRespectHeaderAndIndexedSchema(bool header, string[] expectedNames)
+    {
+        var csv = Builder().WithDialect(d => d.WithHeader(header))
+            .WithSchema(s => s.Indexed().WithField<int>(f => f.WithName("field_1")).WithField<string>())
+            .Build();
+        using var row = csv.ToDataReader(ReaderSource.Text(header ? "Actual,Second\n1,Ada\n" : "1,Ada\n"));
+
+        Assert.That(row.Read(), Is.True);
+        Assert.That(Enumerable.Range(0, row.FieldCount).Select(row.GetName), Is.EqualTo(expectedNames));
+        Assert.That(row.GetInt32(0), Is.EqualTo(1));
+        Assert.That(row.GetString(1), Is.EqualTo("Ada"));
+    }
+
     [TestCase(true)]
     [TestCase(false)]
     public void OrdinalOutsideSourceWidthFailsAtBinding(bool header)

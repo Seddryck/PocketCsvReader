@@ -1,3 +1,5 @@
+using PocketCsvReader.Configuration;
+
 namespace PocketCsvReader;
 
 internal static class CsvHeaders
@@ -9,21 +11,35 @@ internal static class CsvHeaders
     public static ValueTask<string[][]> ReadAsync(IRecordSource<CsvProfile> source, CancellationToken cancellationToken)
         => source is RecordParser parser ? parser.ReadHeadersAsync(cancellationToken) : ReadCoreAsync(source, cancellationToken);
 
-    public static string[] GetFieldNames(string?[][] headers, DialectDescriptor dialect)
+    public static string[] GetFieldNames(string?[][] headers, DialectDescriptor dialect, SchemaDescriptor? schema = null)
     {
         var names = new string[headers.Max(header => header.Length)];
+        var indexedFields = !dialect.Header && schema is { IsMatchingByIndex: true } ? schema.Fields : null;
         if (dialect.Header)
+        {
             ReadFieldNames(headers, names, dialect.HeaderJoin);
+        }
+        else if (indexedFields is not null)
+        {
+            for (var i = 0; i < Math.Min(names.Length, indexedFields.Length); i++)
+                names[i] = indexedFields[i].Name!;
+        }
 
-        var singleHeader = dialect.Header && headers.Length == 1;
+        var ensureUniqueFallback = (dialect.Header && headers.Length == 1) || indexedFields is not null;
+        CompleteMissingFieldNames(names, dialect.Header ? 1 : 0, ensureUniqueFallback);
+        return names;
+    }
+
+    private static void CompleteMissingFieldNames(string[] names, int firstOrdinal, bool ensureUniqueFallback)
+    {
         HashSet<string>? usedNames = null;
         for (var i = 0; i < names.Length; i++)
         {
             if (!string.IsNullOrWhiteSpace(names[i]))
                 continue;
 
-            var positionalName = $"field_{(dialect.Header ? i + 1 : i)}";
-            if (!singleHeader)
+            var positionalName = $"field_{i + firstOrdinal}";
+            if (!ensureUniqueFallback)
             {
                 names[i] = positionalName;
                 continue;
@@ -36,8 +52,6 @@ internal static class CsvHeaders
                 candidate = $"{positionalName}_{suffix++}";
             names[i] = candidate;
         }
-
-        return names;
     }
 
     private static void ReadFieldNames(string?[][] headers, string[] names, string headerJoin)
