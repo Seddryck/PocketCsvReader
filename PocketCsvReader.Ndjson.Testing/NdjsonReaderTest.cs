@@ -15,6 +15,40 @@ namespace PocketCsvReader.Ndjson.Testing;
 public class NdjsonReaderTest
 {
     [Test]
+    public void To_TypedMapper_ZeroTakeDisposesOwnedStream()
+    {
+        using var stream = new MemoryStream(Encoding.UTF8.GetBytes("{\"Id\":1}"));
+        var reader = new NdjsonReaderBuilder().WithTake(0).Build();
+        Assert.That(reader.To(stream, row => row.GetFieldValue<int>("Id")), Is.Empty);
+        Assert.That(stream.CanRead, Is.False);
+    }
+
+    [Test]
+    public void To_TypedMapper_DisposesOwnedStreamOnEarlyTermination()
+    {
+        using var stream = new MemoryStream(Encoding.UTF8.GetBytes("{\"Id\":1}\n{\"Id\":2}"));
+        var reader = new NdjsonReader(new NdjsonProfile("\n"));
+        using (var rows = reader.To(stream, row => row.GetFieldValue<int>("Id")).GetEnumerator())
+            Assert.That(rows.MoveNext(), Is.True);
+        Assert.That(stream.CanRead, Is.False);
+    }
+
+    [Test]
+    public void To_ExplicitNullMapper_UsesExistingConstructorMapping()
+    {
+        var source = ReaderSource.From(Encoding.UTF8.GetBytes("{\"Id\":42}"));
+        var reader = new NdjsonReader(new NdjsonProfile("\n"));
+        var bound = new NdjsonReaderBuilder().From(source).Build();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(reader.To<ValueTuple<int>>(source).Single().Item1, Is.EqualTo(42));
+            Assert.That(reader.To<ValueTuple<int>>(source, null).Single().Item1, Is.EqualTo(42));
+            Assert.That(bound.To<ValueTuple<int>>(mapper: null).Single().Item1, Is.EqualTo(42));
+        });
+    }
+
+    [Test]
     public void To_TypedMapper_FileAndStream()
     {
         var reader = new NdjsonReader(new NdjsonProfile("\n"));

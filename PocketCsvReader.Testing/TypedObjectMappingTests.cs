@@ -10,6 +10,15 @@ public class TypedObjectMappingTests
     private static MemoryStream Text(string value) => new(Encoding.UTF8.GetBytes(value));
 
     [Test]
+    public void To_TypedMapper_ZeroTakeRetainsBorrowedStream()
+    {
+        using var stream = Text("Id\n1");
+        var csv = new CsvReaderBuilder().WithTake(0).Build();
+        Assert.That(csv.To(stream, row => row.GetFieldValue<int>(0)), Is.Empty);
+        Assert.That(stream.CanRead, Is.True);
+    }
+
+    [Test]
     public void To_TypedMapper_EnrichesOriginalObjectsByHeader()
     {
         var csv = Csv();

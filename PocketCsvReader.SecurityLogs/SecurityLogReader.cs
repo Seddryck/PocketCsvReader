@@ -1,5 +1,3 @@
-using System.Reflection;
-
 namespace PocketCsvReader.SecurityLogs;
 
 public abstract class SecurityLogReader : FlatFileReader<SecurityLogProfile, SecurityLogDataReader>
@@ -24,59 +22,13 @@ public abstract class SecurityLogReader : FlatFileReader<SecurityLogProfile, Sec
         => new(reader, Profile, leaveOpen);
 
     public new IEnumerable<T> To<T>(string filename, Func<SecurityLogDataReader, T>? mapper = null)
-        => mapper is null ? ReadObjects<T>(OpenRead(filename)) : base.To(filename, mapper);
+        => mapper is null ? To<T>(OpenRead(filename)) : base.To(filename, mapper);
 
     public new IEnumerable<T> To<T>(Stream stream, Func<SecurityLogDataReader, T>? mapper = null)
-        => mapper is null ? ReadObjects<T>(stream) : base.To(stream, mapper);
+        => mapper is null ? RowConstructor<T>.ReadRows(() => ToDataReader(stream)) : base.To(stream, mapper);
 
     public new IEnumerable<T> To<T>(ReaderSource source, Func<SecurityLogDataReader, T>? mapper = null)
-    {
-        ConstructorInfo? constructor = null;
-        return MapSourceRows(source, mapper ??
-            (record => InvokeConstructor<T>(constructor ??= ResolveConstructor<T>(record.FieldCount), record)));
-    }
+        => MapSourceRows(source, mapper ?? RowConstructor<T>.CreateMapper<SecurityLogDataReader>());
 
     public new IEnumerable<T> To<T>(Func<SecurityLogDataReader, T>? mapper = null) => To(BoundSource, mapper);
-
-    private IEnumerable<T> ReadObjects<T>(Stream stream)
-    {
-        using var reader = ToDataReader(stream);
-        ConstructorInfo? constructor = null;
-        while (reader.Read())
-        {
-            constructor ??= ResolveConstructor<T>(reader.FieldCount);
-            yield return InvokeConstructor<T>(constructor, reader);
-        }
-    }
-
-    private static ConstructorInfo ResolveConstructor<T>(int fieldCount)
-        => RowConstructor<T>.Resolve(fieldCount);
-
-    private static T InvokeConstructor<T>(ConstructorInfo constructor, SecurityLogDataReader reader)
-    {
-        var parameters = constructor.GetParameters();
-        var values = new object?[parameters.Length];
-        for (var i = 0; i < parameters.Length; i++)
-            values[i] = GetTypedValue(reader, i, parameters[i].ParameterType);
-        return (T)constructor.Invoke(values);
-    }
-
-    private static object? GetTypedValue(SecurityLogDataReader reader, int ordinal, Type type)
-    {
-        var method = typeof(SecurityLogReader)
-            .GetMethod(nameof(GetTypedValueCore), BindingFlags.NonPublic | BindingFlags.Static)!
-            .MakeGenericMethod(type);
-        try
-        {
-            return method.Invoke(null, [reader, ordinal]);
-        }
-        catch (TargetInvocationException exception) when (exception.InnerException is not null)
-        {
-            throw exception.InnerException;
-        }
-    }
-
-    private static T GetTypedValueCore<T>(SecurityLogDataReader reader, int ordinal)
-        => reader.GetFieldValue<T>(ordinal);
 }
-

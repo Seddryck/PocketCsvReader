@@ -7,6 +7,21 @@ namespace PocketCsvReader.KeyValue.Testing;
 public class KeyValueReaderTests
 {
     [Test]
+    public void To_ExplicitNullMapper_UsesExistingConstructorMapping()
+    {
+        var source = ReaderSource.From(Encoding.UTF8.GetBytes("Id:42"));
+        var reader = new LtsvReaderBuilder().Build();
+        var bound = new LtsvReaderBuilder().From(source).Build();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(reader.To<ValueTuple<int>>(source).Single().Item1, Is.EqualTo(42));
+            Assert.That(reader.To<ValueTuple<int>>(source, null).Single().Item1, Is.EqualTo(42));
+            Assert.That(bound.To<ValueTuple<int>>(mapper: null).Single().Item1, Is.EqualTo(42));
+        });
+    }
+
+    [Test]
     public void To_TypedMapper_FileAndStream()
     {
         var reader = new LtsvReaderBuilder().Build();
