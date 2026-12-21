@@ -42,6 +42,10 @@ public sealed class CsvyReader : IDisposable
             var profile = FrictionlessProfile.Create(resource);
             if (!string.IsNullOrEmpty(resource.Compression))
                 throw new NotSupportedException("An embedded CSVY payload cannot declare separate compression.");
+            // Only empty physical lines between the front matter and payload are ignored.
+            // Peek leaves the first character of the actual CSV record in the same buffered reader.
+            while (text.Peek() is '\r' or '\n')
+                text.Read();
             return new CsvyReader(resource, new PayloadReader(profile).Open(text));
         }
         catch
