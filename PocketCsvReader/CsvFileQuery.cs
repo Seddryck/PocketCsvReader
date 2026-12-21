@@ -119,18 +119,7 @@ public sealed class CsvFileQuery<TPartition>
         if (!files.MoveNext())
             yield break;
 
-        string[]? names = null;
-        PartitionedFile<TPartition>? first = null;
-        if (enabled && Profile.Dialect.Header && !Profile.Dialect.HeaderRepeat)
-        {
-            first = _selection.HasFilters ? _selection.FirstUnfilteredFile() : files.Current;
-            if (first is not null)
-            {
-                using var stream = first.Opener is { } open ? open() : File.OpenRead(first.Path);
-                using var reader = new CsvDataReader(stream, Profile.ForIndexSeeking(trackPosition: false), leaveOpen: true);
-                names = reader.ReadSourceHeader();
-            }
-        }
+        var (first, names) = ResolveSharedHeader(enabled, files.Current);
 
         do
         {
@@ -140,6 +129,20 @@ public sealed class CsvFileQuery<TPartition>
             if (inFile)
                 first = null;
         } while (files.MoveNext());
+    }
+
+    private (PartitionedFile<TPartition>? First, string[]? Names) ResolveSharedHeader(bool enabled, PartitionedFile<TPartition> selected)
+    {
+        if (!enabled || !Profile.Dialect.Header || Profile.Dialect.HeaderRepeat)
+            return default;
+
+        var first = _selection.HasFilters ? _selection.FirstUnfilteredFile() : selected;
+        if (first is null)
+            return default;
+
+        using var stream = first.Opener is { } open ? open() : File.OpenRead(first.Path);
+        using var reader = new CsvDataReader(stream, Profile.ForIndexSeeking(trackPosition: false), leaveOpen: true);
+        return (first, reader.ReadSourceHeader());
     }
 
     private CsvBatchDataReader.ReaderInput OpenInput(PartitionedFile<TPartition> file, CsvSharedHeader? header)
