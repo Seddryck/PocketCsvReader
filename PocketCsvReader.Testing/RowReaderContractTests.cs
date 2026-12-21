@@ -63,6 +63,22 @@ public sealed class RowReaderContractTests
     }
 
     [Test]
+    public async Task AsyncMappingValidatesTheMapperBeforeOpeningInput()
+    {
+        IRowReader csv = CreateReader();
+        bool opened = false;
+        var source = ReaderSource.From(() =>
+        {
+            opened = true;
+            return Stream.Null;
+        });
+        var sequence = csv.MapRowsAsync<int>(source, null!);
+        await using var rows = sequence.GetAsyncEnumerator();
+        Assert.That(async () => await rows.MoveNextAsync(), Throws.ArgumentNullException.With.Property("ParamName").EqualTo("map"));
+        Assert.That(opened, Is.False);
+    }
+
+    [Test]
     public void DataTableRejectsInputSequencesBeforeOpeningThem()
     {
         IRowReader csv = CreateReader();

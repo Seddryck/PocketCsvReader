@@ -57,6 +57,20 @@ Shared ownership, null, conversion, and performance contracts have their authori
 
 Install `PocketCsvReader.Csvy` to open a CSV file with Frictionless YAML front matter. The reader exposes the native Data Package v2 resource metadata and streams data through the CSV reader.
 
+Use a configured reader for lazy object mapping. Each input supplies its own dialect and schema from YAML, and asynchronous enumeration reads both the metadata and the payload asynchronously.
+
+```csharp
+var csvy = new CsvyReader(ReaderSource.File("measurements.csvy"));
+var ids = csvy.To(row => row.GetFieldValue<int>("id"));
+
+await foreach (var id in csvy.ToAsync(row => row.GetFieldValue<int>("id"), cancellationToken))
+    Console.WriteLine(id);
+```
+
+Use `To<T>` or `ToAsync<T>` with an omitted mapper to map the columns to a constructor in order. Pass an explicit `ReaderSource` for a file, stream, or sequence of inputs. Supplied streams can specify ownership through `ReaderSource.From(stream, leaveOpen: true)`.
+
+To inspect metadata from a single input before reading its rows, use `CsvyReader.Open` or `await CsvyReader.OpenAsync`, and dispose the returned reader after using it. The opened reader exposes `Metadata`, `DataReader`, and the bound `To<T>` and `ToAsync<T>` methods over that cursor.
+
 ```csharp
 using PocketCsvReader.Csvy;
 

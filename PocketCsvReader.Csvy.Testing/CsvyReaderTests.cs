@@ -7,6 +7,126 @@ namespace PocketCsvReader.Csvy.Testing;
 
 public class CsvyReaderTests
 {
+    private const string TypedInput = "---\nname: measurements\ndialect:\n  delimiter: ';'\n  lineTerminator: \"\\n\"\nschema:\n  fields:\n    - name: id\n      type: integer\n    - name: amount\n      type: number\n      decimalChar: ','\n---\n\nid;amount\n1;2,5\n2;4,3\n";
+
+    [Test]
+    public async Task MapsTypedRowsThroughSharedSources()
+    {
+        var source = ReaderSource.From(Encoding.UTF8.GetBytes(TypedInput));
+        using var reader = new CsvyReader(source);
+        var expected = new[] { new Measurement(1, 2.5m), new Measurement(2, 4.3m) };
+        Assert.That(reader.To<Measurement>().ToArray(), Is.EqualTo(expected));
+        Assert.That(await Collect(reader.ToAsync<Measurement>()), Is.EqualTo(expected));
+        Assert.That(await Collect(reader.ToAsync(source, row => new Measurement(row.GetFieldValue<int>("id"), row.GetFieldValue<decimal>("amount")))),
+            Is.EqualTo(expected));
+
+        var combined = ReaderSource.From(new[] { source, ReaderSource.Text(TypedInput) });
+        Assert.That(await Collect(reader.ToAsync(combined, row => row.GetFieldValue<int>("id"))), Is.EqualTo(new[] { 1, 2, 1, 2 }));
+        Assert.That(await Collect(reader.ToAsync<Measurement>(combined)), Is.EqualTo(expected.Concat(expected)));
+    }
+
+    [Test]
+    public async Task SourceMappingHonorsConfiguredEncoding()
+    {
+        var source = ReaderSource.From(Encoding.Latin1.GetBytes("---\nname: example\n---\nname\ncafé\n"));
+        using var reader = new CsvyReader(source, Encoding.Latin1);
+        Assert.That(reader.To(row => row.GetString(0)).Single(), Is.EqualTo("café"));
+        Assert.That(await Collect(reader.ToAsync(row => row.GetString(0))), Is.EqualTo(new[] { "café" }));
+    }
+
+    [TestCase("\n")]
+    [TestCase("\r\n")]
+    [TestCase("\r")]
+    public async Task OpenAsync_UsesOnlyAsyncIoAndRetainsPayload(string terminator)
+    {
+        var content = ("# ---\n# name: example\n# ---\n\nname,value\nfirst,1\nsecond,2\n").ReplaceLineEndings(terminator);
+        using var stream = new AsyncInput(content, 3);
+        await using var opened = await CsvyReader.OpenAsync(stream, leaveOpen: true);
+        Assert.That(opened.Metadata.Name, Is.EqualTo("example"));
+        Assert.That(await Collect(opened.ToAsync(row => row.GetString(0))), Is.EqualTo(new[] { "first", "second" }));
+        Assert.That(stream.CanRead, Is.True);
+    }
+
+    [TestCase(true)]
+    [TestCase(false)]
+    public async Task ToAsync_EarlyDisposalHonorsOwnership(bool leaveOpen)
+    {
+        using var stream = new AsyncInput(TypedInput, 179);
+        using var reader = new CsvyReader();
+        await using (var rows = reader.ToAsync(stream, row => row.GetFieldValue<int>("id"), leaveOpen).GetAsyncEnumerator())
+        {
+            Assert.That(await rows.MoveNextAsync(), Is.True);
+            Assert.That(rows.Current, Is.EqualTo(1));
+        }
+        Assert.That(stream.CanRead, Is.EqualTo(leaveOpen));
+    }
+
+    [TestCase("---\nname: incomplete\n")]
+    [TestCase("---\nname: [unclosed\n---\n")]
+    public void OpenAsync_FailureDisposesOwnedInput(string content)
+    {
+        using var stream = new AsyncInput(content, 7);
+        Assert.That(async () => await CsvyReader.OpenAsync(stream), Throws.Exception);
+        Assert.That(stream.CanRead, Is.False);
+    }
+
+    [TestCase("---\nname: incomplete\n")]
+    [TestCase("---\nname: example\n---\nname,value\nfirst,1\n")]
+    public async Task ToAsync_ForwardsCancellationDuringInput(string prefix)
+    {
+        using var stream = new AsyncInput(prefix, 16, blockAtEnd: true);
+        using var stop = new CancellationTokenSource();
+        var reader = new CsvyReader(ReaderSource.From(stream, leaveOpen: false));
+        await using var rows = reader.ToAsync(row => row.GetString(0)).GetAsyncEnumerator(stop.Token);
+        var pending = rows.MoveNextAsync().AsTask();
+        await stream.Blocked.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        stop.Cancel();
+        Assert.That(async () => await pending, Throws.InstanceOf<OperationCanceledException>());
+        Assert.That(stream.CanRead, Is.False);
+    }
+
+    private static async Task<List<T>> Collect<T>(IAsyncEnumerable<T> rows)
+    {
+        var values = new List<T>();
+        await foreach (var row in rows)
+            values.Add(row);
+        return values;
+    }
+
+    public record Measurement(int Id, decimal Amount);
+
+    private sealed class AsyncInput(string content, int chunkSize, bool blockAtEnd = false) : Stream
+    {
+        private readonly MemoryStream _input = new(Encoding.UTF8.GetBytes(content));
+        public TaskCompletionSource Blocked { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public override bool CanRead => _input.CanRead;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+        public override int Read(byte[] buffer, int offset, int count) => throw new InvalidOperationException("Synchronous read used.");
+        public override int Read(Span<byte> buffer) => throw new InvalidOperationException("Synchronous read used.");
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            int count = _input.Read(buffer.Span[..Math.Min(chunkSize, buffer.Length)]);
+            if (count == 0 && blockAtEnd)
+            {
+                Blocked.TrySetResult();
+                await Task.Delay(Timeout.Infinite, cancellationToken);
+            }
+            return count;
+        }
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing) _input.Dispose();
+            base.Dispose(disposing);
+        }
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void Flush() => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+    }
+
     [Test]
     public void ReadsTypedDataAndMetadata()
     {

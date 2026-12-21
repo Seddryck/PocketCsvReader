@@ -102,12 +102,18 @@ public static class RowReaderExtensions
     {
         ArgumentNullException.ThrowIfNull(map);
         ValidateSource(reader, source, useAsync: false);
+        return MapRows(() => reader.ToDbDataReader(source), map, cancellationToken);
+    }
+
+    internal static IEnumerable<T> MapRows<T>(Func<DbDataReader> open, Func<DbDataReader, T> map,
+        CancellationToken cancellationToken = default)
+    {
         return Read();
 
         IEnumerable<T> Read()
         {
             cancellationToken.ThrowIfCancellationRequested();
-            using var rows = reader.ToDbDataReader(source);
+            using var rows = open();
             while (true)
             {
                 cancellationToken.ThrowIfCancellationRequested();
@@ -123,13 +129,21 @@ public static class RowReaderExtensions
         => reader.MapRows(GetBoundSource(reader), map, cancellationToken);
 
     /// <summary>Maps rows using the underlying row reader's asynchronous read API.</summary>
-    public static async IAsyncEnumerable<T> MapRowsAsync<T>(this IRowReader reader, ReaderSource source,
-        Func<DbDataReader, T> map, [EnumeratorCancellation] CancellationToken cancellationToken = default)
+    public static IAsyncEnumerable<T> MapRowsAsync<T>(this IRowReader reader, ReaderSource source,
+        Func<DbDataReader, T> map, CancellationToken cancellationToken = default)
+        => MapRowsAsync(token => reader.ToDbDataReaderAsync(source, token), map, cancellationToken,
+            () =>
+            {
+                ArgumentNullException.ThrowIfNull(map);
+                ValidateSource(reader, source, useAsync: true);
+            });
+
+    internal static async IAsyncEnumerable<T> MapRowsAsync<T>(Func<CancellationToken, ValueTask<DbDataReader>> open,
+        Func<DbDataReader, T> map, [EnumeratorCancellation] CancellationToken cancellationToken = default, Action? validate = null)
     {
-        ArgumentNullException.ThrowIfNull(map);
-        ValidateSource(reader, source, useAsync: true);
+        validate?.Invoke();
         cancellationToken.ThrowIfCancellationRequested();
-        await using var rows = await reader.ToDbDataReaderAsync(source, cancellationToken).ConfigureAwait(false);
+        await using var rows = await open(cancellationToken).ConfigureAwait(false);
         while (await rows.ReadAsync(cancellationToken).ConfigureAwait(false))
         {
             cancellationToken.ThrowIfCancellationRequested();

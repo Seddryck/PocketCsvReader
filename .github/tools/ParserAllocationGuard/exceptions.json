@@ -1,24 +1,10 @@
 [
   {
     "Path": "PocketCsvReader.Csvy/CsvyReader.cs",
-    "Rule": "PA001",
-    "Code": "reader.ReadLine()",
-    "Count": 1,
-    "Reason": "Reads YAML front matter only once when opening a CSVY input. Stops at the closing marker and passes the same buffered text reader to the existing CSV parser. No line strings are allocated by this loop for CSV data records."
-  },
-  {
-    "Path": "PocketCsvReader.Csvy/CsvyReader.cs",
     "Rule": "PA004",
     "Code": "buffer.ToString()",
     "Count": 1,
     "Reason": "Materializes the YAML metadata once for the standalone Packata resource deserializer. No CSV payload is copied or materialized by this builder."
-  },
-  {
-    "Path": "PocketCsvReader.Csvy/CsvyReader.cs",
-    "Rule": "PA004",
-    "Code": "line.ToString()",
-    "Count": 1,
-    "Reason": "Materializes only the opening YAML marker once to identify its comment prefix and line terminator. All subsequent CSV records use the existing buffered CSV parser."
   },
   {
     "Path": "PocketCsvReader.FixedWidth/FixedWidthRecordParser.cs",
