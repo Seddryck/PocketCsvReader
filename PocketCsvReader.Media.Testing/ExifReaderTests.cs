@@ -9,6 +9,19 @@ namespace PocketCsvReader.Media.Testing;
 public sealed class ExifReaderTests
 {
     [Test]
+    public async Task GenericMapping_RemainsAvailableOnBoundExifReader()
+    {
+        var exif = Builder().WithTag<string>(ExifTag.Model, "Camera")
+            .From(ReaderSource.From(Jpeg("Pocket Camera"))).Build();
+        Func<System.Data.Common.DbDataReader, string> map = row => row.GetString(0);
+        Assert.That(exif.To(map).Single(), Is.EqualTo("Pocket Camera"));
+        await using var rows = exif.ToAsync(map).GetAsyncEnumerator();
+        Assert.That(await rows.MoveNextAsync(), Is.True);
+        Assert.That(rows.Current, Is.EqualTo("Pocket Camera"));
+        Assert.That(await rows.MoveNextAsync(), Is.False);
+    }
+
+    [Test]
     public void RowReaderContract_ExifProducesSharedRowsAndArrow()
     {
         IRowReader exif = Builder().WithTag<string>(ExifTag.Model, "Camera")

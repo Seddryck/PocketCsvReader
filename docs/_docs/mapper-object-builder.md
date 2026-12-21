@@ -3,7 +3,7 @@ title: Map rows to objects
 tags: [configuration]
 ---
 
-Use `To<T>` to turn records into application objects. CSV, fixed-width, web-log, NDJSON, key-value, JSON, and security-log readers support a typed data-reader delegate for each row. CSV also supports `SpanMapper<T>` and `SpanObjectBuilder<T>` for positional mapping.
+Use `To<T>` to turn records into application objects. CSV, CSVY, fixed-width, web-log, NDJSON, key-value, JSON, Markdown, and security-log readers support a typed data-reader delegate for each row. Avro, Parquet, Arrow integration JSON, ClickHouse columnar JSON, and NetCDF CDL also support their concrete data readers through `ReaderSource`. CSV supports `SpanMapper<T>` and `SpanObjectBuilder<T>` for positional mapping.
 
 ## Map fields by name
 
@@ -53,6 +53,35 @@ var updatedPeople = csv.To("contact.csv", row =>
 The caller controls lookup behavior and property assignment. Enumerating contact rows updates the existing people. The result contains the updated objects in contact-file order.
 
 CSV's stream overload leaves the supplied stream open. The other flat-file readers dispose legacy stream inputs on completion or early termination. Use `ReaderSource.From(stream, leaveOpen: true)` to retain ownership explicitly across formats.
+
+## Map Avro and Parquet rows
+
+With Avro, the callback receives an `AvroDataReader`, which also provides access to writer schema metadata. `UseClrLogicalTypes` controls the representation of Avro logical values.
+
+```csharp
+var avro = new AvroReader { UseClrLogicalTypes = true };
+var ids = avro.To(ReaderSource.File("events.avro"), row => new
+{
+    Id = row.GetInt64(row.GetOrdinal("id")),
+    Codec = row.WriterSchema.Codec
+});
+```
+
+With Parquet, the callback receives a `ParquetDataReader`. Use the existing column names, including full paths for supported nested scalar leaves.
+
+```csharp
+var parquet = new ParquetReader();
+await foreach (var zip in parquet.ToAsync(ReaderSource.File("addresses.parquet"), row =>
+{
+    int ordinal = row.GetOrdinal("Address.Zip");
+    return row.IsDBNull(ordinal) ? (int?)null : row.GetInt32(ordinal);
+}, cancellationToken))
+{
+    Console.WriteLine(zip);
+}
+```
+
+The Arrow-backed JSON and NetCDF readers expose `ArrowDataReader` to their callbacks. Readers exposing only the generic row API, such as EXIF, continue to use a `DbDataReader` callback through `IRowReader`. An omitted or null mapper on these readers uses the existing positional constructor mapping.
 
 
 ## Example: import customer orders

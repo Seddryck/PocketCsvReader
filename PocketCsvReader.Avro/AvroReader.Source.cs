@@ -5,7 +5,7 @@ using PocketCsvReader.Arrow;
 
 namespace PocketCsvReader.Avro;
 
-public sealed partial class AvroReader : IRowReader
+public sealed partial class AvroReader : DbRowReader<AvroDataReader>
 {
     /// <summary>Checks original writer field shapes when combining containers (enabled by default).</summary>
     /// <value>True to check the original writer schemas.</value>
@@ -15,12 +15,12 @@ public sealed partial class AvroReader : IRowReader
     /// <value>True to validate every header during initialization.</value>
     public bool ValidateAllContainerHeaders { get; init; }
 
-    public DbDataReader ToDbDataReader(ReaderSource source) => ToDataReader(source);
+    public override DbDataReader ToDbDataReader(ReaderSource source) => ToDataReader(source);
 
     public AvroDataReader ToDataReader(ReaderSource source, IReadOnlyList<string>? columns = null)
         => new(AvroContainerStream.Open(source, false, StrictContainerCompatibility, ValidateAllContainerHeaders, DataReaderBatchSize, default).GetAwaiter().GetResult(), columns, UseClrLogicalTypes);
 
-    public async ValueTask<DbDataReader> ToDbDataReaderAsync(ReaderSource source, CancellationToken cancellationToken = default)
+    public override async ValueTask<DbDataReader> ToDbDataReaderAsync(ReaderSource source, CancellationToken cancellationToken = default)
         => await ToDataReaderAsync(source, cancellationToken: cancellationToken).ConfigureAwait(false);
 
     public async ValueTask<AvroDataReader> ToDataReaderAsync(ReaderSource source, IReadOnlyList<string>? columns = null,

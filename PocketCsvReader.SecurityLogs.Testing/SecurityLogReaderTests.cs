@@ -18,6 +18,19 @@ public class SecurityLogReaderTests
     private static string Sample(SecurityLogFormat format) => format == SecurityLogFormat.Cef ? Cef : Leef;
 
     [Test]
+    public async Task TypedMapping_UsesConcreteLeefReader()
+    {
+        var reader = new LeefReader();
+        var source = ReaderSource.From(Encoding.UTF8.GetBytes(Leef));
+        static string Map(SecurityLogDataReader row) => row.GetFieldValue<string>("msg");
+        Assert.That(reader.To(source, row => Map(row)).Single(), Is.EqualTo("User signed in"));
+        await using var rows = reader.ToAsync(source, Map).GetAsyncEnumerator();
+        Assert.That(await rows.MoveNextAsync(), Is.True);
+        Assert.That(rows.Current, Is.EqualTo("User signed in"));
+        Assert.That(await rows.MoveNextAsync(), Is.False);
+    }
+
+    [Test]
     public async Task ToAsync_TypedMapper_MatchesSynchronousMapping()
     {
         var reader = new CefReader();

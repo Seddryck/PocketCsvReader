@@ -36,6 +36,20 @@ public class ArrowIntegrationJsonTests
         """;
 
     [Test]
+    public async Task TypedMapping_UsesConcreteArrowReader()
+    {
+        var source = ReaderSource.Text(Fixture.Replace("NANOSECOND", "MICROSECOND", StringComparison.Ordinal));
+        var reader = new ArrowIntegrationJsonReader();
+        static decimal Map(ArrowDataReader row) => row.GetDecimal(row.GetOrdinal("cost"));
+        var expected = new[] { -123.45m, 0.05m };
+        Assert.That(reader.To(source, row => Map(row)).ToArray(), Is.EqualTo(expected));
+        var actual = new List<decimal>();
+        await foreach (var value in reader.ToAsync(source, Map))
+            actual.Add(value);
+        Assert.That(actual, Is.EqualTo(expected));
+    }
+
+    [Test]
     public async Task ReaderSourceTests_DecodedFixtureExposesTheSameArrowSchema()
     {
         using var stream = await new ArrowIntegrationJsonReader().ToArrowStreamAsync(ReaderSource.Text(Fixture));

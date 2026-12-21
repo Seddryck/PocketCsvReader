@@ -8,6 +8,20 @@ namespace PocketCsvReader.Markdown.Testing;
 
 public class MarkdownReaderTests
 {
+    [Test]
+    public async Task TypedMapping_UsesConcreteMarkdownReader()
+    {
+        var source = ReaderSource.Text("| Id | Name |\n| -- | -- |\n| 1 | Ada |\n| 2 | Grace |\n");
+        var reader = new MarkdownReaderBuilder().Build();
+        static int Map(MarkdownDataReader row) => row.GetFieldValue<int>("Id");
+        var expected = new[] { 1, 2 };
+        Assert.That(reader.To(source, row => Map(row)).ToArray(), Is.EqualTo(expected));
+        var actual = new List<int>();
+        await foreach (var value in reader.ToAsync(source, Map))
+            actual.Add(value);
+        Assert.That(actual, Is.EqualTo(expected));
+    }
+
     [TestCase(false)]
     [TestCase(true)]
     public async Task ReadsPipeRowsWithGfmCellsFromNonSeekableInput(bool asynchronous)

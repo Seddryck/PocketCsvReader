@@ -5,14 +5,14 @@ using PocketCsvReader.Arrow;
 
 namespace PocketCsvReader.Parquet;
 
-public sealed partial class ParquetReader : IRowReader
+public sealed partial class ParquetReader : DbRowReader<ParquetDataReader>
 {
-    public DbDataReader ToDbDataReader(ReaderSource source) => ToDataReader(source);
+    public override DbDataReader ToDbDataReader(ReaderSource source) => ToDataReader(source);
 
     public ParquetDataReader ToDataReader(ReaderSource source, IReadOnlyList<string>? columns = null)
         => ReaderSourceOperations.Open(source, nameof(ParquetReader), stream => OpenDataReader(stream, columns), seekable: true);
 
-    public async ValueTask<DbDataReader> ToDbDataReaderAsync(ReaderSource source, CancellationToken cancellationToken = default)
+    public override async ValueTask<DbDataReader> ToDbDataReaderAsync(ReaderSource source, CancellationToken cancellationToken = default)
         => await ToDataReaderAsync(source, cancellationToken: cancellationToken).ConfigureAwait(false);
 
     public ValueTask<ParquetDataReader> ToDataReaderAsync(ReaderSource source, IReadOnlyList<string>? columns = null,

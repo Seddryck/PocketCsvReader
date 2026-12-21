@@ -20,6 +20,72 @@ public class AvroReaderTests
         """;
 
     [Test]
+    public async Task TypedMapping_UsesConcreteReaderAndPreservesLegacyCalls()
+    {
+        var avro = new AvroReader();
+        var source = ReaderSource.From(CreateFile(2));
+        static (long Id, string Codec) Map(AvroDataReader row) => (row.GetInt64(0), row.WriterSchema.Codec);
+        var expected = new[] { (0L, "null"), (1L, "null") };
+        Assert.That(avro.To(source, row => Map(row)).ToArray(), Is.EqualTo(expected));
+        Assert.That(avro.To(source, Map).ToArray(), Is.EqualTo(expected));
+        var actual = new List<(long, string)>();
+        await foreach (var value in avro.ToAsync(source, row => (row.GetInt64(0), row.WriterSchema.Codec)))
+            actual.Add(value);
+        Assert.That(actual, Is.EqualTo(expected));
+
+        Func<System.Data.Common.DbDataReader, long> generic = row => row.GetInt64(0);
+        Assert.That(avro.To(source, mapper: generic).ToArray(), Is.EqualTo(new long[] { 0, 1 }));
+        Assert.That(avro.To(source, (System.Data.Common.DbDataReader row) => row.GetInt64(0)).ToArray(), Is.EqualTo(new long[] { 0, 1 }));
+        Assert.That(avro.To<AvroRow>(source, null).Select(row => row.Id), Is.EqualTo(new long[] { 0, 1 }));
+        Assert.That(avro.To<AvroRow>(source).Select(row => row.Id), Is.EqualTo(new long[] { 0, 1 }));
+        var defaults = new List<long>();
+        await foreach (var row in avro.ToAsync<AvroRow>(source, mapper: null))
+            defaults.Add(row.Id);
+        Assert.That(defaults, Is.EqualTo(new long[] { 0, 1 }));
+        var oldDelegateResults = new List<long>();
+        await foreach (var value in avro.ToAsync(source, generic))
+            oldDelegateResults.Add(value);
+        Assert.That(oldDelegateResults, Is.EqualTo(defaults));
+    }
+
+    public sealed record AvroRow(long Id, string? Text, byte[] Payload);
+
+    [TestCase(true)]
+    [TestCase(false)]
+    public async Task TypedMapping_AsyncInputOwnershipAndCancellation(bool leaveOpen)
+    {
+        using var input = new ChunkedInput(CreateFile(2), 7, asyncOnly: true);
+        using var cancellation = new CancellationTokenSource();
+        var avro = new AvroReader();
+        int calls = 0;
+        var sequence = avro.ToAsync(ReaderSource.From(input, leaveOpen), row =>
+        {
+            calls++;
+            return row.GetInt64(0);
+        });
+        Assert.That(input.AsyncReads, Is.Zero);
+        await using (var rows = sequence.GetAsyncEnumerator(cancellation.Token))
+        {
+            Assert.That(await rows.MoveNextAsync(), Is.True);
+            Assert.That(rows.Current, Is.Zero);
+            cancellation.Cancel();
+            Assert.That(async () => await rows.MoveNextAsync(), Throws.InstanceOf<OperationCanceledException>());
+        }
+        Assert.That(calls, Is.EqualTo(1));
+        Assert.That(input.Disposed, Is.EqualTo(!leaveOpen));
+    }
+
+    [Test]
+    public async Task TypedMapping_MapperFailureReleasesOwnedInput()
+    {
+        using var input = new ChunkedInput(CreateFile(2), 7, asyncOnly: true);
+        var avro = new AvroReader();
+        await using var rows = avro.ToAsync<int>(ReaderSource.From(input, leaveOpen: false), _ => throw new FormatException()).GetAsyncEnumerator();
+        Assert.That(async () => await rows.MoveNextAsync(), Throws.TypeOf<FormatException>());
+        Assert.That(input.Disposed, Is.True);
+    }
+
+    [Test]
     public void ReorderedWriterFieldsAlignByNameAndIncompatibleHeadersFailEarly()
     {
         const string reordered = """
@@ -46,7 +112,7 @@ public class AvroReaderTests
         Assert.That(owned.Disposed && incompatible.Disposed, Is.True);
     }
     [Test]
-    public void ClrLogicalTypeModeExposesNullableDateValues()
+    public async Task ClrLogicalTypeModeExposesNullableDateValues()
     {
         const string json = """
             {"type":"record","name":"event","fields":[
@@ -71,6 +137,16 @@ public class AvroReaderTests
         Assert.That(reader.Read(), Is.True);
         Assert.That(reader.GetValue(0), Is.EqualTo(expected));
         Assert.That(reader.GetDateTime(0).Kind, Is.EqualTo(DateTimeKind.Unspecified));
+
+        var avro = new AvroReader { UseClrLogicalTypes = true };
+        var source = ReaderSource.From(output.ToArray());
+        static DateTime? Map(AvroDataReader row)
+            => row.IsDBNull(0) ? null : row.GetDateTime(0);
+        Assert.That(avro.To(source, row => Map(row)).ToArray(), Is.EqualTo(new DateTime?[] { null, expected }));
+        var mapped = new List<DateTime?>();
+        await foreach (var value in avro.ToAsync(source, Map))
+            mapped.Add(value);
+        Assert.That(mapped, Is.EqualTo(new DateTime?[] { null, expected }));
     }
     [Test]
     public async Task MultipleForwardOnlyContainersKeepFirstMetadataAndInputOrder()

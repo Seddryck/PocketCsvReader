@@ -14,6 +14,20 @@ public class ClickHouseJsonColumnsTests
         .Build();
 
     [Test]
+    public async Task TypedMapping_UsesConcreteArrowReader()
+    {
+        var reader = new ClickHouseJsonColumnsReader(Schema);
+        var source = ReaderSource.Text("""{"enabled":[true,false],"label":["Ada",null],"id":["18446744073709551615",1]}""");
+        static ulong Map(ArrowDataReader row) => row.GetFieldValue<ulong>(0);
+        var expected = new[] { ulong.MaxValue, 1UL };
+        Assert.That(reader.To(source, row => Map(row)).ToArray(), Is.EqualTo(expected));
+        var actual = new List<ulong>();
+        await foreach (var value in reader.ToAsync(source, row => Map(row)))
+            actual.Add(value);
+        Assert.That(actual, Is.EqualTo(expected));
+    }
+
+    [Test]
     public async Task MatchesColumnsInSchemaOrderAndHonorsTypesOnAsyncOnlyInput()
     {
         using var input = new AsyncOnlyInput("""
