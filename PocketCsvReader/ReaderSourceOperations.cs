@@ -4,6 +4,11 @@ internal static class ReaderSourceOperations
 {
     internal static FlatFileBatchDataReader CreateBatch(ReaderSource source, string reader, bool allowsText,
         Func<ReaderSource.Input, Stream?, IAsyncDataReader> create, RecordWindow? window = null, bool seekable = false)
+        => CreateBatch(source, reader, allowsText, (input, stream, _, _) => new(create(input, stream)), window, seekable);
+
+    internal static FlatFileBatchDataReader CreateBatch(ReaderSource source, string reader, bool allowsText,
+        Func<ReaderSource.Input, Stream?, bool, CancellationToken, ValueTask<IAsyncDataReader>> create,
+        RecordWindow? window = null, bool seekable = false)
     {
         ArgumentNullException.ThrowIfNull(source);
         source.Validate(reader, allowsText, useAsync: true);
@@ -18,9 +23,9 @@ internal static class ReaderSourceOperations
 
             input.Validate(reader, allowsText, useAsync);
             IAsyncDataReader rows = input.OpenText is not null
-                ? create(input, null)
-                : await UseBytes(input, reader, useAsync, seekable, token, stream => new ValueTask<IAsyncDataReader>(
-                    create(input, stream))).ConfigureAwait(false);
+                ? await create(input, null, useAsync, token).ConfigureAwait(false)
+                : await UseBytes(input, reader, useAsync, seekable, token,
+                    stream => create(input, stream, useAsync, token)).ConfigureAwait(false);
             return new(rows, new ReaderSourceInfo(input.Path, input.Partition));
         }
     }
