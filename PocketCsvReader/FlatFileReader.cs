@@ -1,5 +1,6 @@
 using System.Data;
 using System.Data.Common;
+using System.Runtime.CompilerServices;
 
 namespace PocketCsvReader;
 
@@ -185,6 +186,31 @@ public abstract partial class FlatFileReader<TProfile, TDataReader> : ReaderWith
     }
 
     protected virtual bool LeaveMappedStreamOpen => false;
+
+    /// <summary>Asynchronously maps each row of a file using the concrete data reader.</summary>
+    public IAsyncEnumerable<T> ToAsync<T>(string filename, Func<TDataReader, T> mapper,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(mapper);
+        return MapSourceRowsAsync(ReaderSource.File(filename), mapper, cancellationToken);
+    }
+
+    /// <summary>Asynchronously maps each row of a stream using the concrete data reader.</summary>
+    /// <remarks>Stream ownership follows the format's object mapping contract.</remarks>
+    public IAsyncEnumerable<T> ToAsync<T>(Stream stream, Func<TDataReader, T> mapper,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(mapper);
+        var source = ReaderSource.From(stream);
+        return LeaveMappedStreamOpen ? MapSourceRowsAsync(source, mapper, cancellationToken) : ReadOwned(cancellationToken);
+
+        async IAsyncEnumerable<T> ReadOwned([EnumeratorCancellation] CancellationToken token)
+        {
+            await using var owned = stream;
+            await foreach (var row in MapSourceRowsAsync(source, mapper, token).ConfigureAwait(false))
+                yield return row;
+        }
+    }
 
     protected Stream OpenRead(string filename)
     {

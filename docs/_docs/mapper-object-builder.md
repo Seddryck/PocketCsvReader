@@ -23,6 +23,21 @@ var people = csv.To("people.csv", row => new Person
 
 The same `To(source, row => ...)` call works with a filename, stream, or `ReaderSource`, and the bound-source overload takes only the mapper. Mapping is lazy and callbacks run sequentially in source order. The current reader is valid only during the callback.
 
+Use `ToAsync` with the same concrete data-reader delegate to read asynchronously across flat-file formats:
+
+```csharp
+await foreach (var person in csv.ToAsync(ReaderSource.File("people.csv"), row => new Person
+{
+    Id = row.GetFieldValue<int>("ID"),
+    Name = row.GetFieldValue<string>("Full Name")
+}, cancellationToken))
+{
+    Console.WriteLine(person.Name);
+}
+```
+
+The async overloads also accept a filename, stream, or a bound source. The callback remains synchronous while record advancement uses asynchronous I/O. Pass a cancellation token to the method or use `WithCancellation` when enumerating. The async stream overloads follow the same ownership rules as the synchronous delegate overloads.
+
 To enrich existing objects from another file, resolve the object using a key from the current row and return that same object after assigning its new value.
 
 ```csharp
