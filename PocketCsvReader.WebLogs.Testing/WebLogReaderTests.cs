@@ -7,6 +7,18 @@ namespace PocketCsvReader.WebLogs.Testing;
 public class WebLogReaderTests
 {
     [Test]
+    public async Task ToAsync_TypedMapper_MatchesSynchronousMapping()
+    {
+        var reader = new CommonLogReader();
+        var source = ReaderSource.From(Encoding.UTF8.GetBytes("127.0.0.1 - frank [10/Oct/2000:13:55:36 -0700] \"GET / HTTP/1.1\" 200 42\n"));
+        var expected = reader.To(source, row => row.GetFieldValue<int>("StatusCode")).ToArray();
+        var actual = new List<int>();
+        await foreach (var value in reader.ToAsync(source, row => row.GetFieldValue<int>("StatusCode")))
+            actual.Add(value);
+        Assert.That(actual, Is.EqualTo(expected));
+    }
+
+    [Test]
     public void To_TypedMapper_FileAndStream()
     {
         var reader = new CommonLogReader();

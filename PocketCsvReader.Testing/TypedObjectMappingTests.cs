@@ -10,6 +10,65 @@ public class TypedObjectMappingTests
     private static MemoryStream Text(string value) => new(Encoding.UTF8.GetBytes(value));
 
     [Test]
+    public async Task ToAsync_TypedMapper_SourceFormsAndCompatibility()
+    {
+        const string content = "Id,Name\n1,Ada\n2,Grace";
+        var source = ReaderSource.From(Encoding.UTF8.GetBytes(content));
+        var csv = new CsvReaderBuilder().WithDialect(d => d.WithHeader().WithLineTerminator("\n"))
+            .From(source).Build();
+        var filename = Path.GetTempFileName();
+        try
+        {
+            File.WriteAllText(filename, content);
+            var expected = csv.To(source, row => row.GetFieldValue<int>("Id")).ToArray();
+            using var stream = Text(content);
+            Assert.That(await Collect(csv.ToAsync(stream, row => row.GetFieldValue<int>("Id"))), Is.EqualTo(expected));
+            Assert.That(stream.CanRead, Is.True);
+            Assert.That(await Collect(csv.ToAsync(filename, row => row.GetFieldValue<int>("Id"))), Is.EqualTo(expected));
+            Assert.That(await Collect(csv.ToAsync(source, row => row.GetFieldValue<int>("Id"))), Is.EqualTo(expected));
+            Assert.That(await Collect(csv.ToAsync(row => row.GetFieldValue<int>("Id"))), Is.EqualTo(expected));
+            Assert.That(await Collect(csv.ToAsync<Pair>(source, null)), Is.EqualTo(new[] { new Pair(1, "Ada"), new Pair(2, "Grace") }));
+            Assert.That(await Collect(csv.ToAsync<Pair>(filename, spanMapper: null)), Has.Count.EqualTo(2));
+            Assert.That(await Collect(csv.ToAsync<Pair>(spanMapper: null)), Has.Count.EqualTo(2));
+            Assert.That(await Collect(csv.ToAsync(source, (span, fields) => span.Slice(fields.First().Value.Start, fields.First().Value.Length).ToString())),
+                Is.EqualTo(new[] { "1", "2" }));
+        }
+        finally
+        {
+            File.Delete(filename);
+        }
+    }
+
+    [Test]
+    public async Task ToAsync_TypedMapper_ConfiguredConversionAndCancellation()
+    {
+        var csv = new CsvReaderBuilder()
+            .WithDialect(d => d.WithHeader().WithLineTerminator("\n"))
+            .WithSchema(s => s.Named().WithField<int>("Id", f => f.WithParser((ReadOnlySpan<char> value) => int.Parse(value) * 2)))
+            .Build();
+        using var stream = Text("Id\n21\n22");
+        using var stop = new CancellationTokenSource();
+        var calls = 0;
+        var sequence = csv.ToAsync(stream, row => { calls++; return row.GetFieldValue<int>("Id"); });
+        Assert.That(calls, Is.Zero);
+        await using var rows = sequence.GetAsyncEnumerator(stop.Token);
+        Assert.That(await rows.MoveNextAsync(), Is.True);
+        Assert.That(rows.Current, Is.EqualTo(42));
+        stop.Cancel();
+        Assert.That(async () => await rows.MoveNextAsync(), Throws.InstanceOf<OperationCanceledException>());
+        Assert.That(calls, Is.EqualTo(1));
+        Assert.That(stream.CanRead, Is.True);
+    }
+
+    private static async Task<List<T>> Collect<T>(IAsyncEnumerable<T> rows)
+    {
+        var values = new List<T>();
+        await foreach (var row in rows)
+            values.Add(row);
+        return values;
+    }
+
+    [Test]
     public void To_TypedMapper_ZeroTakeRetainsBorrowedStream()
     {
         using var stream = Text("Id\n1");

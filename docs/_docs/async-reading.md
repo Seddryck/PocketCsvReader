@@ -33,7 +33,7 @@ The shared adapter delegates to the existing format parser and schema. Concrete 
 
 `CsvReader.ToAsync<T>` exposes `IAsyncEnumerable<T>`. It uses the CSV span mapper or constructor builder and does not buffer the complete input. Pass `cancellationToken:` when calling it, or use the sequence's cancellation support during enumeration. File opening occurs when enumeration starts; filenames are closed on completion, failure, cancellation, or early disposal. Caller-provided streams remain open for this API.
 
-Extension readers offer async data-reader access; do not assume every format exposes CSV's `ToAsync<T>` convenience method. Use the adapter and map the current row explicitly where needed.
+Flat-file extension readers also expose `ToAsync` with a concrete data-reader delegate, such as `reader.ToAsync(source, row => row.GetFieldValue<int>("Id"))`. This uses the format's existing typed conversion behavior. See [Map rows to objects](../mapper-object-builder/) for more examples.
 
 ## Disposal and prefetch
 

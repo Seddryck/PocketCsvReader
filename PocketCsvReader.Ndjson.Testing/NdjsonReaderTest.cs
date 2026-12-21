@@ -14,6 +14,55 @@ namespace PocketCsvReader.Ndjson.Testing;
 [TestFixture]
 public class NdjsonReaderTest
 {
+    [TestCase(true)]
+    [TestCase(false)]
+    public async Task ToAsync_TypedMapper_Ownership(bool leaveOpen)
+    {
+        using var stream = new MemoryStream(Encoding.UTF8.GetBytes("{\"Id\":1}\n{\"Id\":2}"));
+        var reader = new NdjsonReader(new NdjsonProfile("\n"));
+        await using (var rows = reader.ToAsync(ReaderSource.From(stream, leaveOpen), row => row.GetFieldValue<int>("Id")).GetAsyncEnumerator())
+        {
+            Assert.That(await rows.MoveNextAsync(), Is.True);
+            Assert.That(rows.Current, Is.EqualTo(1));
+        }
+        Assert.That(stream.CanRead, Is.EqualTo(leaveOpen));
+    }
+
+    [Test]
+    public async Task ToAsync_TypedMapper_ZeroTakeDisposesOwnedStream()
+    {
+        using var stream = new MemoryStream(Encoding.UTF8.GetBytes("{\"Id\":1}"));
+        var reader = new NdjsonReaderBuilder().WithTake(0).Build();
+        await using var rows = reader.ToAsync(stream, row => row.GetFieldValue<int>("Id")).GetAsyncEnumerator();
+        Assert.That(await rows.MoveNextAsync(), Is.False);
+        Assert.That(stream.CanRead, Is.False);
+    }
+
+    [Test]
+    public async Task ToAsync_TypedMapper_DisposesOwnedStreamWhenMapperThrows()
+    {
+        using var stream = new MemoryStream(Encoding.UTF8.GetBytes("{\"Id\":1}"));
+        var reader = new NdjsonReader(new NdjsonProfile("\n"));
+        await using var rows = reader.ToAsync<int>(stream, _ => throw new FormatException()).GetAsyncEnumerator();
+        Assert.That(async () => await rows.MoveNextAsync(), Throws.TypeOf<FormatException>());
+        Assert.That(stream.CanRead, Is.False);
+    }
+
+    [Test]
+    public async Task ToAsync_ExplicitNullMapper_UsesExistingConstructorMapping()
+    {
+        var source = ReaderSource.From(Encoding.UTF8.GetBytes("{\"Id\":42}"));
+        var reader = new NdjsonReaderBuilder().From(source).Build();
+        await using var omitted = reader.ToAsync<ValueTuple<int>>(source).GetAsyncEnumerator();
+        await using var explicitNull = reader.ToAsync<ValueTuple<int>>(source, null).GetAsyncEnumerator();
+        await using var bound = reader.ToAsync<ValueTuple<int>>(mapper: null).GetAsyncEnumerator();
+        Assert.That(await omitted.MoveNextAsync(), Is.True);
+        Assert.That(await explicitNull.MoveNextAsync(), Is.True);
+        Assert.That(await bound.MoveNextAsync(), Is.True);
+        Assert.That(omitted.Current.Item1, Is.EqualTo(42));
+        Assert.That(explicitNull.Current, Is.EqualTo(omitted.Current));
+        Assert.That(bound.Current, Is.EqualTo(omitted.Current));
+    }
     [Test]
     public void To_TypedMapper_ZeroTakeDisposesOwnedStream()
     {

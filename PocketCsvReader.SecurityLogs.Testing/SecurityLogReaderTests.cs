@@ -18,6 +18,18 @@ public class SecurityLogReaderTests
     private static string Sample(SecurityLogFormat format) => format == SecurityLogFormat.Cef ? Cef : Leef;
 
     [Test]
+    public async Task ToAsync_TypedMapper_MatchesSynchronousMapping()
+    {
+        var reader = new CefReader();
+        var source = ReaderSource.From(Encoding.UTF8.GetBytes(Cef));
+        var expected = reader.To(source, row => row.GetFieldValue<int>("Severity")).ToArray();
+        var actual = new List<int>();
+        await foreach (var value in reader.ToAsync(source, row => row.GetFieldValue<int>("Severity")))
+            actual.Add(value);
+        Assert.That(actual, Is.EqualTo(expected));
+    }
+
+    [Test]
     public void Cef_SpecificationExample_ExposesHeaderAndAttributes()
     {
         using var reader = new CefReader().ToDataReader(Text(Cef));

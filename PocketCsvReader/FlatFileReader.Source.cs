@@ -137,6 +137,18 @@ public abstract partial class FlatFileReader<TProfile, TDataReader>
     /// <summary>Lazily maps each row from the bound source, or uses constructor mapping when the mapper is null.</summary>
     public IEnumerable<T> To<T>(Func<TDataReader, T>? mapper = null) => To(BoundSource, mapper);
 
+    /// <summary>Asynchronously reads rows and maps each one using the concrete data reader.</summary>
+    /// <remarks>The callback runs sequentially and must not retain the current reader. A null mapper uses constructor mapping.</remarks>
+    public IAsyncEnumerable<T> ToAsync<T>(ReaderSource source, Func<TDataReader, T>? mapper,
+        CancellationToken cancellationToken = default)
+        => mapper is null ? RowReaderExtensions.ToAsync<T>(this, source, cancellationToken: cancellationToken)
+            : MapSourceRowsAsync(source, mapper, cancellationToken);
+
+    /// <summary>Asynchronously maps rows from the bound source.</summary>
+    public IAsyncEnumerable<T> ToAsync<T>(Func<TDataReader, T>? mapper,
+        CancellationToken cancellationToken = default)
+        => ToAsync(BoundSource, mapper, cancellationToken);
+
     protected IEnumerable<T> MapSourceRows<T>(ReaderSource source, Func<TDataReader, T> mapper,
         CancellationToken cancellationToken = default)
     {
@@ -163,6 +175,9 @@ public abstract partial class FlatFileReader<TProfile, TDataReader>
         ArgumentNullException.ThrowIfNull(mapper);
         await using var rows = ToDataReader(source);
         while (await rows.ReadAsync(cancellationToken).ConfigureAwait(false))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
             yield return mapper(GetSourceRecord(rows));
+        }
     }
 }

@@ -47,11 +47,14 @@ public class AsyncTypedRecordStreamingTest
         }
     }
 
-    [Test]
-    public async Task ToAsync_IsLazyAndUsesOnlyAsynchronousReadsOnNonSeekableStream()
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task ToAsync_IsLazyAndUsesOnlyAsynchronousReadsOnNonSeekableStream(bool typedMapper)
     {
         await using var stream = new AsyncOnlyStream(Encoding.UTF8.GetBytes("1,Ada\n"));
-        var records = new CsvReader(Profile()).ToAsync<Person>(stream);
+        var csv = new CsvReader(Profile());
+        var records = typedMapper ? csv.ToAsync(stream, row => new Person(row.GetFieldValue<int>(0), row.GetFieldValue<string>(1)))
+            : csv.ToAsync<Person>(stream);
 
         Assert.That(stream.AsyncReadCount, Is.Zero);
         await using var enumerator = records.GetAsyncEnumerator();
@@ -92,14 +95,16 @@ public class AsyncTypedRecordStreamingTest
         }, Throws.TypeOf<InvalidDataException>());
     }
 
-    [Test]
-    public async Task ToAsync_CancellationIsForwardedAndStreamRemainsOpen()
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task ToAsync_CancellationIsForwardedAndStreamRemainsOpen(bool typedMapper)
     {
         await using var stream = new BlockingAsyncStream();
         using var cancellation = new CancellationTokenSource();
-        var enumerator = new CsvReader(Profile())
-            .ToAsync<Person>(stream, cancellationToken: cancellation.Token)
-            .GetAsyncEnumerator();
+        var csv = new CsvReader(Profile());
+        var records = typedMapper ? csv.ToAsync(stream, row => new Person(row.GetFieldValue<int>(0), row.GetFieldValue<string>(1)), cancellation.Token)
+            : csv.ToAsync<Person>(stream, cancellationToken: cancellation.Token);
+        var enumerator = records.GetAsyncEnumerator();
         var moveNext = enumerator.MoveNextAsync().AsTask();
 
         cancellation.Cancel();

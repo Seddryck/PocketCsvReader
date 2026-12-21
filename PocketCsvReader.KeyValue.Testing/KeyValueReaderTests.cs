@@ -7,6 +7,18 @@ namespace PocketCsvReader.KeyValue.Testing;
 public class KeyValueReaderTests
 {
     [Test]
+    public async Task ToAsync_TypedMapper_MatchesSynchronousMapping()
+    {
+        var reader = new LtsvReaderBuilder().Build();
+        var source = ReaderSource.From(Encoding.UTF8.GetBytes("id:1\tname:Ada\nname:Grace\tid:2"));
+        var expected = reader.To(source, row => row.GetFieldValue<int>("id")).ToArray();
+        var actual = new List<int>();
+        await foreach (var value in reader.ToAsync(source, row => row.GetFieldValue<int>("id")))
+            actual.Add(value);
+        Assert.That(actual, Is.EqualTo(expected));
+    }
+
+    [Test]
     public void To_ExplicitNullMapper_UsesExistingConstructorMapping()
     {
         var source = ReaderSource.From(Encoding.UTF8.GetBytes("Id:42"));

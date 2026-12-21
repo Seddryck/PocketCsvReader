@@ -8,6 +8,19 @@ namespace PocketCsvReader.FixedWidth.Testing;
 public class FixedWidthReaderTest
 {
     [Test]
+    public async Task ToAsync_TypedMapper_MatchesSynchronousMapping()
+    {
+        var reader = new FixedWidthReaderBuilder().WithLineTerminator("\n")
+            .WithField("Id", 0, 2, FixedWidthPadding.Left, '0').Build();
+        var source = ReaderSource.From(Encoding.UTF8.GetBytes("01\n02"));
+        var expected = reader.To(source, row => row.GetFieldValue<int>("Id")).ToArray();
+        var actual = new List<int>();
+        await foreach (var value in reader.ToAsync(source, row => row.GetFieldValue<int>("Id")))
+            actual.Add(value);
+        Assert.That(actual, Is.EqualTo(expected));
+    }
+
+    [Test]
     public void To_TypedMapper_FileAndStream()
     {
         var reader = new FixedWidthReaderBuilder()
