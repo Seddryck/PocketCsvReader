@@ -12,6 +12,7 @@
     <!-- AWSSDK.S3 4.1 pulls in AWSSDK.Core 4.1, which requires System.IO.Hashing 11. -->
     <PackageReference Include="AWSSDK.S3" Version="4.0.104.12" />
     <PackageReference Include="System.IO.Hashing" Version="10.0.16" />
+    <PackageReference Include="System.Text.Json" Version="10.0.16" />
   </ItemGroup>
   <ItemGroup Condition="'$(TargetFramework)' == 'net10.0'">
     <PackageReference Include="AWSSDK.S3" Version="4.1.100.2" />
