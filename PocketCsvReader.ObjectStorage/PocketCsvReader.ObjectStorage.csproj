@@ -5,9 +5,16 @@
     <PackageTags>CSV Hive S3 ADLS Azure ObjectStorage</PackageTags>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="AWSSDK.S3" Version="4.1.100.2" />
     <PackageReference Include="Azure.Storage.Files.DataLake" Version="12.28.1" />
-    <PackageReference Include="System.IO.Hashing" Version="11.0.1" />
     <ProjectReference Include="..\PocketCsvReader\PocketCsvReader.csproj" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(TargetFramework)' == 'net8.0' Or '$(TargetFramework)' == 'net9.0'">
+    <!-- AWSSDK.S3 4.1 pulls in AWSSDK.Core 4.1, which requires System.IO.Hashing 11. -->
+    <PackageReference Include="AWSSDK.S3" Version="4.0.104.12" />
+    <PackageReference Include="System.IO.Hashing" Version="10.0.16" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(TargetFramework)' == 'net10.0'">
+    <PackageReference Include="AWSSDK.S3" Version="4.1.100.2" />
+    <PackageReference Include="System.IO.Hashing" Version="11.0.1" />
   </ItemGroup>
 </Project>
