@@ -66,7 +66,7 @@ public sealed class ExifReaderTests
                 .WithTag<DateTime>("Exif SubIFD", 0x9003, "CapturedAt");
         }
 
-        using var rows = builder.Build().ToDbDataReader([() => new MemoryStream(Jpeg("Pocket Camera"))]);
+        using var rows = builder.Build().ToDbDataReader(ReaderSource.From([() => new MemoryStream(Jpeg("Pocket Camera"))]));
         Assert.That(rows.FieldCount, Is.EqualTo(2));
         Assert.That(rows.GetName(0), Is.EqualTo("Camera"));
         Assert.That(rows.GetOrdinal("capturedat"), Is.EqualTo(1));
@@ -95,7 +95,7 @@ public sealed class ExifReaderTests
         Assert.That(tags, Does.Contain(new ExifTag("Exif IFD0", UnnamedTag)));
         Assert.That(tags, Does.Contain(new ExifTag("Exif SubIFD", UnnamedTag)));
 
-        using var rows = reader.ToDataReader([() => new MemoryStream(Jpeg("Pocket Camera"))]);
+        using var rows = reader.ToDataReader(ReaderSource.From([() => new MemoryStream(Jpeg("Pocket Camera"))]));
         Assert.That(rows.Read(), Is.True);
         Assert.That(rows.GetInt32(0), Is.EqualTo(21));
         Assert.That(rows.GetValue(1), Is.TypeOf<uint>().And.EqualTo(42u));
@@ -126,7 +126,7 @@ public sealed class ExifReaderTests
 
             using var lockA = new FileStream(a, FileMode.Open, FileAccess.Read, FileShare.None);
             using var lockB = new FileStream(b, FileMode.Open, FileAccess.Read, FileShare.None);
-            using (var rows = media.ToDbDataReader(From.Glob(directory.FullName, "**/*.jpg")))
+            using (var rows = media.ToDbDataReader(ReaderSource.From(From.Glob(directory.FullName, "**/*.jpg"))))
             {
                 lockA.Dispose();
                 Assert.That(rows.Read(), Is.True);
@@ -138,7 +138,7 @@ public sealed class ExifReaderTests
                 Assert.That(rows.Read(), Is.False);
             }
 
-            using var direct = media.ToDataReader(new[] { b });
+            using var direct = media.ToDataReader(ReaderSource.Files(new[] { b }));
             Assert.That(direct.Read(), Is.True);
             Assert.That(direct["Camera"], Is.EqualTo("Camera B"));
         }
@@ -164,7 +164,7 @@ public sealed class ExifReaderTests
         }
 
         var media = Builder().WithTag<string>(ExifTag.Model, "Camera").Build();
-        await using (var reader = media.ToDataReader(Sources()))
+        await using (var reader = media.ToDataReader(ReaderSource.From(Sources())))
         {
             Assert.That(events, Is.Empty);
             Assert.That(await reader.ReadAsync(), Is.True);
@@ -190,7 +190,7 @@ public sealed class ExifReaderTests
             };
         }
 
-        await using var rows = Builder().WithTag<string>(ExifTag.Model, "Camera").Build().ToDbDataReader(Sources());
+        await using var rows = Builder().WithTag<string>(ExifTag.Model, "Camera").Build().ToDbDataReader(ReaderSource.From(Sources()));
         await Assert.ThatAsync(async () => { await rows.ReadAsync(cancellation.Token); }, Throws.InstanceOf<OperationCanceledException>());
         Assert.That(opened, Is.Zero);
         Assert.That(await rows.ReadAsync(), Is.True);
@@ -208,7 +208,7 @@ public sealed class ExifReaderTests
             .WithTag<string>(ExifTag.Model, "Camera")
             .Build();
 
-        using var rows = reader.ToDataReader([() => new TrackedImage(events, "Source")]);
+        using var rows = reader.ToDataReader(ReaderSource.From([() => new TrackedImage(events, "Source")]));
         Assert.That(rows.Read(), Is.True);
         Assert.That(rows["Camera"], Is.EqualTo("Extracted JPEG"));
         Assert.That(events, Is.EqualTo(new[] { "open stage", "close stage", "close image" }));
@@ -219,7 +219,7 @@ public sealed class ExifReaderTests
     {
         using var source = new MetadataOnlyInput(Jpeg("Short Reads")[..^2]);
         var media = Builder().WithTag<string>(ExifTag.Model, "Camera").Build();
-        using var rows = media.ToDataReader([() => source]);
+        using var rows = media.ToDataReader(ReaderSource.From([() => source]));
 
         Assert.That(rows.Read(), Is.True);
         Assert.That(rows["Camera"], Is.EqualTo("Short Reads"));
@@ -238,7 +238,7 @@ public sealed class ExifReaderTests
         Assert.Throws<ArgumentException>(() => builder.WithTag<int>("", 42, "Invalid"));
         Assert.Throws<ArgumentOutOfRangeException>(() => builder.WithTag<int>("IFD0", 42, "Invalid", 0));
         builder.WithTag<int>(ExifTag.Orientation, "Orientation");
-        using var rows = first.ToDataReader(Array.Empty<Func<Stream>>());
+        using var rows = first.ToDataReader(ReaderSource.From(Array.Empty<Func<Stream>>()));
         Assert.That(rows.FieldCount, Is.EqualTo(1));
         Assert.That(rows.Read(), Is.False);
         Assert.That(rows.Read(), Is.False);
@@ -248,7 +248,7 @@ public sealed class ExifReaderTests
     public void ExtractionFailureClosesTheImageAndDoesNotPublishARecord()
     {
         using var invalid = new MemoryStream([0xFF, 0xD8, 0xFF, 0xD9]);
-        using var rows = Builder().WithTag<string>(ExifTag.Model, "Camera").Build().ToDataReader([() => invalid]);
+        using var rows = Builder().WithTag<string>(ExifTag.Model, "Camera").Build().ToDataReader(ReaderSource.From([() => invalid]));
 
         Assert.Throws<InvalidDataException>(() => rows.Read());
         Assert.That(invalid.CanRead, Is.False);
@@ -259,7 +259,7 @@ public sealed class ExifReaderTests
     public void FailedConversionNamesTheRequestedColumn()
     {
         using var rows = Builder().WithTag<int>(ExifTag.Model, "CameraNumber")
-            .Build().ToDataReader([() => new MemoryStream(Jpeg("Camera A"))]);
+            .Build().ToDataReader(ReaderSource.From([() => new MemoryStream(Jpeg("Camera A"))]));
         Assert.That(() => rows.Read(), Throws.TypeOf<InvalidCastException>().With.Message.Contains("CameraNumber"));
     }
 
