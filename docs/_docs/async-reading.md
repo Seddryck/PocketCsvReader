@@ -10,6 +10,7 @@ Use async advancement when input I/O should not block the calling thread. Typed 
 <!-- example: async-reader -->
 ```csharp
 using System.Text;
+using PocketCsvReader;
 using PocketCsvReader.Configuration;
 
 var csv = new CsvReaderBuilder()
@@ -17,7 +18,7 @@ var csv = new CsvReaderBuilder()
     .Build();
 using var cancellation = new CancellationTokenSource();
 await using var stream = new MemoryStream(Encoding.UTF8.GetBytes("Id,Name\n1,Ada\n"));
-await using var reader = csv.ToDbDataReader(stream);
+await using var reader = csv.ToDbDataReader(ReaderSource.From(stream));
 while (await reader.ReadAsync(cancellation.Token))
     Console.WriteLine(reader.GetString(1));
 ```

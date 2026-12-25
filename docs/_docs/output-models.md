@@ -108,7 +108,7 @@ var csv = new CsvReaderBuilder()
     .Build();
 using var stream = new MemoryStream(Encoding.UTF8.GetBytes("Id,Name\n1,Ada\n"));
 foreach (var row in csv.ToDictionaries(ReaderSource.From(stream, leaveOpen: true)))
-    Console.WriteLine($"{row["Id"].GetType().Name}: {row["Name"]}");
+    Console.WriteLine($"{row["Id"]?.GetType().Name}: {row["Name"]}");
 ```
 
 <!-- output: parsed-rows -->

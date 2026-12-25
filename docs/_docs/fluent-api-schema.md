@@ -33,8 +33,10 @@ var csv = new CsvReaderBuilder()
 using var stream = new MemoryStream(Encoding.UTF8.GetBytes("Date;Amount\n30/10/2026;149,95\n"));
 using var reader = csv.ToDataReader(stream);
 while (reader.Read())
+{
     Console.WriteLine(FormattableString.Invariant(
         $"{reader.GetFieldValue<DateOnly>(0):yyyy-MM-dd}: {reader.GetDecimal(1):F2}"));
+}
 ```
 
 <!-- output: schema-formats -->

@@ -56,7 +56,7 @@ var profile = new CsvProfile(new DialectDescriptorBuilder()
 };
 var csv = new CsvReader(profile);
 using var stream = new MemoryStream(Encoding.UTF8.GetBytes("a,b\r\n\"bad\"x,z\r\nc,d"));
-foreach (var row in csv.ToArrayString(stream))
+foreach (var row in csv.ToArrayString(ReaderSource.From(stream)))
     Console.WriteLine(string.Join(",", row));
 ```
 
