@@ -15,8 +15,8 @@ public class ParsedRowsTest
             .WithSchema(s => s.Indexed().WithField<int>().WithField<string>()).Build();
         using var arraysStream = new MemoryStream(Encoding.UTF8.GetBytes("001Ada\n002Bob\n"));
         using var dictionariesStream = new MemoryStream(Encoding.UTF8.GetBytes("001Ada\n002Bob\n"));
-        Assert.That(reader.ToObjectArrays(arraysStream), Is.EqualTo(new[] { new object[] { 1, "Ada" }, new object[] { 2, "Bob" } }));
-        var dictionaries = reader.ToDictionaries(dictionariesStream).ToArray();
+        Assert.That(reader.ToObjectArrays(ReaderSource.From(arraysStream, leaveOpen: false)), Is.EqualTo(new[] { new object[] { 1, "Ada" }, new object[] { 2, "Bob" } }));
+        var dictionaries = reader.ToDictionaries(ReaderSource.From(dictionariesStream, leaveOpen: false)).ToArray();
         Assert.That(dictionaries[0]["Id"], Is.EqualTo(1));
         Assert.That(dictionaries[1]["Name"], Is.EqualTo("Bob"));
     }

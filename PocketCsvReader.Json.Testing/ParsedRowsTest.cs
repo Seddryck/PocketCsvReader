@@ -33,8 +33,8 @@ public class ParsedRowsTest
         const string content = "[{\"id\":1,\"name\":null},{\"name\":\"Ada\"},{\"id\":2}]";
         using var arraysStream = new MemoryStream(Encoding.UTF8.GetBytes(content));
         using var dictionariesStream = new MemoryStream(Encoding.UTF8.GetBytes(content));
-        var arrays = reader.ToObjectArrays(arraysStream).ToArray();
-        var dictionaries = reader.ToDictionaries(dictionariesStream).ToArray();
+        var arrays = reader.ToObjectArrays(ReaderSource.From(arraysStream, leaveOpen: false)).ToArray();
+        var dictionaries = reader.ToDictionaries(ReaderSource.From(dictionariesStream, leaveOpen: false)).ToArray();
         Assert.That(arrays, Is.EqualTo(new[] { new object?[] { 1, null }, new object?[] { "Ada" }, new object?[] { 2 } }));
         Assert.That(dictionaries[0]["name"], Is.Null);
         Assert.That(dictionaries[1].Keys, Is.EqualTo(new[] { "name" }));

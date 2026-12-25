@@ -17,7 +17,7 @@ public class Utf8InputTest
         };
 
     private static string?[][] Read(byte[] bytes, CsvProfile profile)
-        => new CsvReader(profile).ToArrayString(new MemoryStream(bytes)).ToArray();
+        => new CsvReader(profile).ToArrayString(ReaderSource.From(bytes)).ToArray();
 
     private static IEnumerable<TestCaseData> ParityCases()
     {

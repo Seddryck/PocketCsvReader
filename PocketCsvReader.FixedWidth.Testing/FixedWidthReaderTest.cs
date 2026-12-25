@@ -69,7 +69,7 @@ public class FixedWidthReaderTest
             .WithField("Id", 0, 3, FixedWidthPadding.Left, '0')
             .WithField("Name", 3, 3, FixedWidthPadding.None)
             .WithSchema(schema => schema.Indexed().WithField<int>().WithField<string>())
-            .Build().ToDynamic(stream).ToArray();
+            .Build().ToDynamic(ReaderSource.From(stream, leaveOpen: false)).ToArray();
 
         dynamic first = rows[0];
         dynamic second = rows[1];
@@ -86,7 +86,7 @@ public class FixedWidthReaderTest
             .WithLineTerminator("\n")
             .WithField("Id", 0, 3, FixedWidthPadding.Left, '0')
             .Build()
-            .ToDbDataReader(Text("001\n"));
+            .ToDbDataReader(ReaderSource.From(Text("001\n"), leaveOpen: false));
 
         Assert.That(await reader.ReadAsync(), Is.True);
         Assert.That(reader.GetInt32(0), Is.EqualTo(1));
@@ -312,8 +312,8 @@ public class FixedWidthReaderTest
             .WithField("Name", 2, 5)
             .Build();
 
-        var arrays = fixedWidth.ToArrayString(Text("01Ada  \n02Grace")).ToArray();
-        var table = fixedWidth.ToDataTable(Text("01Ada  \n02Grace"));
+        var arrays = fixedWidth.ToArrayString(ReaderSource.From(Text("01Ada  \n02Grace"), leaveOpen: false)).ToArray();
+        var table = fixedWidth.ToDataTable(ReaderSource.From(Text("01Ada  \n02Grace"), leaveOpen: false));
         var objects = fixedWidth.To<Person>(Text("01Ada  \n02Grace")).ToArray();
 
         Assert.Multiple(() =>

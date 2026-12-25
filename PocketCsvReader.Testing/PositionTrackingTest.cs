@@ -216,7 +216,7 @@ public class PositionTrackingTest
     {
         using var adapter = new CsvReaderBuilder().WithPositionTracking()
             .WithDialect(d => d.WithoutHeader()).Build()
-            .ToDbDataReader(new MemoryStream(Encoding.UTF8.GetBytes("a\r\n")));
+            .ToDbDataReader(ReaderSource.From(Encoding.UTF8.GetBytes("a\r\n")));
         var reader = (DbDataReaderAdapter)adapter;
         Assert.That(reader.HasRows, Is.True);
         Assert.That(reader.CurrentPosition, Is.Null);

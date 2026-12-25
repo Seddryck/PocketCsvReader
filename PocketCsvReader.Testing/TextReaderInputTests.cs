@@ -46,7 +46,7 @@ public class TextReaderInputTests
     public async Task ToDbDataReader_UsesAsyncRefillsAndDisposesOwnedInput()
     {
         var input = new AsyncOnlyReader(Input);
-        await using (var reader = CreateCsv().ToDbDataReader(input, leaveOpen: false))
+        await using (var reader = CreateCsv().ToDbDataReader(ReaderSource.From(input, leaveOpen: false)))
         {
             Assert.That(input.ReadCount, Is.Zero);
             Assert.That(await reader.ReadAsync(), Is.True);
@@ -61,7 +61,7 @@ public class TextReaderInputTests
     public void ToDataTable_MaterializesAndDisposesOwnedInput()
     {
         using var input = new StringReader(Input);
-        using var table = CreateCsv().ToDataTable(input, leaveOpen: false);
+        using var table = CreateCsv().ToDataTable(ReaderSource.From(input, leaveOpen: false));
 
         Assert.That(table.Rows.Count, Is.EqualTo(2));
         Assert.That(table.Rows[0]["Name"], Is.EqualTo("Ada\r\nLovelace"));
@@ -73,7 +73,7 @@ public class TextReaderInputTests
     {
         using var input = new StringReader("Id;Name\r\n1;\"unterminated");
 
-        Assert.Throws<InvalidDataException>(() => CreateCsv().ToDataTable(input, leaveOpen: false));
+        Assert.Throws<InvalidDataException>(() => CreateCsv().ToDataTable(ReaderSource.From(input, leaveOpen: false)));
         Assert.Throws<ObjectDisposedException>(() => input.Peek());
     }
 
@@ -85,12 +85,13 @@ public class TextReaderInputTests
     {
         using var input = new StringReader(Input);
         var csv = CreateCsv();
+        var source = ReaderSource.From(input, leaveOpen: false);
         IEnumerable<object> rows = method switch
         {
-            nameof(CsvReader.ToArrayString) => csv.ToArrayString(input, leaveOpen: false),
-            nameof(CsvReader.ToDynamic) => csv.ToDynamic(input, leaveOpen: false),
-            nameof(CsvReader.ToDictionaries) => csv.ToDictionaries(input, leaveOpen: false),
-            nameof(CsvReader.ToObjectArrays) => csv.ToObjectArrays(input, leaveOpen: false),
+            nameof(CsvReader.ToArrayString) => csv.ToArrayString(source),
+            nameof(CsvReader.ToDynamic) => csv.ToDynamic(source),
+            nameof(CsvReader.ToDictionaries) => csv.ToDictionaries(source),
+            nameof(CsvReader.ToObjectArrays) => csv.ToObjectArrays(source),
             _ => throw new ArgumentOutOfRangeException(nameof(method))
         };
 

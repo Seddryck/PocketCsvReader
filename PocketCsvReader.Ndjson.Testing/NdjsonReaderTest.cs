@@ -123,7 +123,7 @@ public class NdjsonReaderTest
     public async Task ToDbDataReader_ExposesNdjsonRecords()
     {
         await using var reader = new NdjsonReader(new NdjsonProfile("\n"))
-            .ToDbDataReader(new MemoryStream(Encoding.UTF8.GetBytes("{\"id\":1}")));
+            .ToDbDataReader(ReaderSource.From(Encoding.UTF8.GetBytes("{\"id\":1}")));
 
         Assert.That(await reader.ReadAsync(), Is.True);
         Assert.That(reader.GetInt32(reader.GetOrdinal("id")), Is.EqualTo(1));
@@ -617,8 +617,9 @@ public class NdjsonReaderTest
         const string content = "{\"id\":1,\"name\":\"Ada\"}\n{\"id\":2,\"name\":\"Grace\"}";
         var ndjson = new NdjsonReader(new NdjsonProfile("\n"));
 
-        var arrays = ndjson.ToArrayString(new MemoryStream(Encoding.UTF8.GetBytes(content))).ToArray();
-        var table = ndjson.ToDataTable(new MemoryStream(Encoding.UTF8.GetBytes(content)));
+        var source = ReaderSource.From(Encoding.UTF8.GetBytes(content));
+        var arrays = ndjson.ToArrayString(source).ToArray();
+        using var table = ndjson.ToDataTable(source);
 
         Assert.Multiple(() =>
         {

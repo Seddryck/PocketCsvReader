@@ -51,8 +51,8 @@ public class CommonLogTests
         {
             Assert.That(reader.GetString(3), Is.EqualTo("10/Oct/2000:13:55:36 -0700"));
             Assert.That(reader.GetString(4), Is.EqualTo("-"));
-            Assert.That(common.ToArrayString(Text(line)).Single()[4], Is.EqualTo("-"));
-            Assert.That(common.ToDataTable(Text(line)).Rows[0]["Request"], Is.EqualTo("-"));
+            Assert.That(common.ToArrayString(ReaderSource.From(Text(line), leaveOpen: false)).Single()[4], Is.EqualTo("-"));
+            Assert.That(common.ToDataTable(ReaderSource.From(Text(line), leaveOpen: false)).Rows[0]["Request"], Is.EqualTo("-"));
             Assert.That(common.To<string?>(Text(line), row => row.GetString(4)).Single(), Is.EqualTo("-"));
         });
     }

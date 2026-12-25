@@ -59,7 +59,7 @@ public class KeyValueReaderTests
     public async Task ToDbDataReader_ExposesKeyValueRecords()
     {
         await using var reader = new LtsvReaderBuilder().Build()
-            .ToDbDataReader(new MemoryStream(Encoding.UTF8.GetBytes("id:1\tname:Ada")));
+            .ToDbDataReader(ReaderSource.From(Encoding.UTF8.GetBytes("id:1\tname:Ada")));
 
         Assert.That(await reader.ReadAsync(), Is.True);
         Assert.That(reader.GetInt32(reader.GetOrdinal("id")), Is.EqualTo(1));
@@ -211,8 +211,8 @@ public class KeyValueReaderTests
         const string content = "id:1\tname:Ada\nid:2\tname:Grace";
         var keyValueReader = new LtsvReaderBuilder().Build();
 
-        var arrays = keyValueReader.ToArrayString(Stream(content)).ToArray();
-        var table = keyValueReader.ToDataTable(Stream(content));
+        var arrays = keyValueReader.ToArrayString(ReaderSource.From(Stream(content), leaveOpen: false)).ToArray();
+        var table = keyValueReader.ToDataTable(ReaderSource.From(Stream(content), leaveOpen: false));
 
         Assert.Multiple(() =>
         {

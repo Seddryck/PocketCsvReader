@@ -57,7 +57,9 @@ public class CsvProjectionTests
     [Test]
     public void HeaderOnlyInputExposesProjectedMetadata()
     {
-        using var row = Builder().WithProjection("Country", "Id").Build().ToDbDataReader(new StringReader("Id,Country"));
+        using var input = new StringReader("Id,Country");
+        var csv = Builder().WithProjection("Country", "Id").Build();
+        using var row = new DbDataReaderAdapter(csv.ToDataReader(input));
         Assert.That(row.HasRows, Is.False);
         Assert.That(row.FieldCount, Is.EqualTo(2));
         Assert.That(row.GetName(0), Is.EqualTo("Country"));

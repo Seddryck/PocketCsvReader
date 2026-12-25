@@ -10,7 +10,7 @@ public class PreconfiguredProfileTest
     {
         var content = $"a{delimiter}b\r\n\"x{delimiter}y\"{delimiter}z";
         using var stream = new MemoryStream(Encoding.UTF8.GetBytes(content));
-        var rows = new CsvReader(profile).ToArrayString(stream).ToArray();
+        var rows = new CsvReader(profile).ToArrayString(ReaderSource.From(stream, leaveOpen: false)).ToArray();
         Assert.That(rows[1], Is.EqualTo(new[] { $"x{delimiter}y", "z" }));
     }
 
@@ -18,7 +18,7 @@ public class PreconfiguredProfileTest
     public void DefaultReader_ParsesConventionalDoubleQuotedCsv()
     {
         using var stream = new MemoryStream(Encoding.UTF8.GetBytes("a,b\r\n\"x,y\",z"));
-        var rows = new CsvReader().ToArrayString(stream).ToArray();
+        var rows = new CsvReader().ToArrayString(ReaderSource.From(stream, leaveOpen: false)).ToArray();
         Assert.That(rows[1], Is.EqualTo(new[] { "x,y", "z" }));
     }
 

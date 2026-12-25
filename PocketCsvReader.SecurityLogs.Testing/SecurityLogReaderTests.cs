@@ -146,8 +146,9 @@ public class SecurityLogReaderTests
                 .WithSchema(s => s.Named().WithField<int>("EventId")).Build();
         string line = Sample(format);
         int headerCount = format == SecurityLogFormat.Cef ? 7 : 5;
-        var array = reader.ToArrayString(Text(line)).Single();
-        var table = reader.ToDataTable(Text(line));
+        var source = ReaderSource.From(() => Text(line));
+        var array = reader.ToArrayString(source).Single();
+        using var table = reader.ToDataTable(source);
         var mapped = reader.To<string>(Text(line), r => r.GetString(r.GetOrdinal("src"))).Single();
         using var dataReader = reader.ToDataReader(Text(line));
         Assert.That(dataReader.FieldCount, Is.EqualTo(headerCount + 3));
@@ -156,11 +157,11 @@ public class SecurityLogReaderTests
         Assert.That(array[headerCount + 2], Is.Null);
         Assert.That(table.Rows[0]["missing"], Is.EqualTo(DBNull.Value));
         Assert.That(mapped, Is.EqualTo(array[headerCount + 1]));
-        using var adapter = reader.ToDbDataReader(Text(line));
+        using var adapter = reader.ToDbDataReader(source);
         Assert.That(adapter.Read(), Is.True);
-        Assert.That(reader.ToDynamic(Text(line)).Count(), Is.EqualTo(1));
-        Assert.That(reader.ToDictionaries(Text(line)).Single()["src"], Is.EqualTo(mapped));
-        Assert.That(reader.ToObjectArrays(Text(line)).Single().Length, Is.EqualTo(headerCount + 3));
+        Assert.That(reader.ToDynamic(source).Count(), Is.EqualTo(1));
+        Assert.That(reader.ToDictionaries(source).Single()["src"], Is.EqualTo(mapped));
+        Assert.That(reader.ToObjectArrays(source).Single().Length, Is.EqualTo(headerCount + 3));
     }
 
     public sealed record CefHeader(string Version, string Vendor, string Product, string ProductVersion, string Id, string Name, int Severity);

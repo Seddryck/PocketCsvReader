@@ -25,8 +25,8 @@ public class FormattedNullableFieldsTest
         using var stream = Source();
         var reader = CreateReader();
         var rows = dictionaries
-            ? reader.ToDictionaries(stream).Select(r => new[] { r["Count"], r["Amount"], r["Date"] }).ToArray()
-            : reader.ToObjectArrays(stream).ToArray();
+            ? reader.ToDictionaries(ReaderSource.From(stream, leaveOpen: false)).Select(r => new[] { r["Count"], r["Amount"], r["Date"] }).ToArray()
+            : reader.ToObjectArrays(ReaderSource.From(stream, leaveOpen: false)).ToArray();
         Assert.That(rows, Is.EqualTo(new[]
         {
             new object?[] { 1234, 12.5m, new DateTime(2026, 10, 22) },
@@ -63,6 +63,6 @@ public class FormattedNullableFieldsTest
     public void InvalidFormattedNullableValue_PropagatesFormatException()
     {
         using var stream = Source("Count;Amount;Date\ninvalid;1,5;22/10/2026\n");
-        Assert.Throws<FormatException>(() => CreateReader().ToObjectArrays(stream).ToArray());
+        Assert.Throws<FormatException>(() => CreateReader().ToObjectArrays(ReaderSource.From(stream, leaveOpen: false)).ToArray());
     }
 }

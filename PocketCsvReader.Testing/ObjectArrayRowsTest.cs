@@ -17,7 +17,7 @@ public class ObjectArrayRowsTest
             .Build();
         using var stream = Source("Name,Price,Active,Id,Optional\nAda,12.5,true,1,NULL\nGrace,3.5,false,2,42\n");
 
-        var rows = reader.ToObjectArrays(stream).ToArray();
+        var rows = reader.ToObjectArrays(ReaderSource.From(stream, leaveOpen: false)).ToArray();
 
         Assert.That(rows[0], Is.EqualTo(new object?[] { "Ada", 12.5m, true, 1, null }));
         Assert.That(rows[1], Is.EqualTo(new object?[] { "Grace", 3.5m, false, 2, 42 }));
@@ -39,7 +39,7 @@ public class ObjectArrayRowsTest
             .WithParsers(p => p.WithParser<string>((string text) => text.ToUpperInvariant()))
             .Build();
         using var stream = Source("Id,Name\nx42,Ada\n");
-        Assert.That(reader.ToObjectArrays(stream).Single(), Is.EqualTo(new object[] { 42, "ADA" }));
+        Assert.That(reader.ToObjectArrays(ReaderSource.From(stream, leaveOpen: false)).Single(), Is.EqualTo(new object[] { 42, "ADA" }));
     }
 
     [Test]
@@ -49,7 +49,7 @@ public class ObjectArrayRowsTest
         try
         {
             File.WriteAllText(path, "Name\nBefore\n");
-            var rows = Reader().ToObjectArrays(path);
+            var rows = Reader().ToObjectArrays(ReaderSource.File(path));
             File.WriteAllText(path, "Name\nAfter\n");
             Assert.That(rows.Single(), Is.EqualTo(new[] { "After" }));
             using var exclusive = File.Open(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
@@ -61,7 +61,7 @@ public class ObjectArrayRowsTest
     public void ToObjectArrays_HeaderlessUntypedFieldsRemainStrings()
     {
         using var stream = Source("1,true\n2,false\n");
-        Assert.That(Reader(false).ToObjectArrays(stream), Is.EqualTo(new[]
+        Assert.That(Reader(false).ToObjectArrays(ReaderSource.From(stream, leaveOpen: false)), Is.EqualTo(new[]
         {
             new object[] { "1", "true" }, new object[] { "2", "false" }
         }));
@@ -71,7 +71,7 @@ public class ObjectArrayRowsTest
     public void ToObjectArrays_IsLazyForwardOnlyAndDisposesOnEarlyExit()
     {
         using var stream = new ForwardStream("Name\nAda\n" + string.Concat(Enumerable.Repeat("Grace\n", 10000)));
-        var rows = Reader().ToObjectArrays(stream);
+        var rows = Reader().ToObjectArrays(ReaderSource.From(stream, leaveOpen: false));
         Assert.That(stream.BytesRead, Is.Zero);
         using (var iterator = rows.GetEnumerator())
         {
@@ -93,7 +93,7 @@ public class ObjectArrayRowsTest
             StreamInitialization = StreamInitializationOptions.ForwardOnly,
             ParserOptimizations = new ParserOptimizationOptions(BufferSize: bufferSize)
         };
-        var rows = new CsvReader(profile).ToObjectArrays(stream).ToArray();
+        var rows = new CsvReader(profile).ToObjectArrays(ReaderSource.From(stream, leaveOpen: false)).ToArray();
         Assert.That(rows[0], Is.EqualTo(new[] { text, "1" }));
         Assert.That(rows[1], Is.EqualTo(new[] { "short", "2" }));
     }
@@ -103,14 +103,14 @@ public class ObjectArrayRowsTest
     public void ToObjectArrays_IncompleteAndEmptyFieldsMatchReaderWidth(string content, string[] expected)
     {
         using var stream = Source(content);
-        Assert.That(Reader().ToObjectArrays(stream).Single(), Is.EqualTo(expected));
+        Assert.That(Reader().ToObjectArrays(ReaderSource.From(stream, leaveOpen: false)).Single(), Is.EqualTo(expected));
     }
 
     [Test]
     public void ToObjectArrays_ExtraFieldsThrowAndDisposeStream()
     {
         using var stream = Source("Name\nAda,extra\n");
-        Assert.Throws<InvalidDataException>(() => Reader().ToObjectArrays(stream).ToArray());
+        Assert.Throws<InvalidDataException>(() => Reader().ToObjectArrays(ReaderSource.From(stream, leaveOpen: false)).ToArray());
         Assert.That(stream.CanRead, Is.False);
     }
 
@@ -122,7 +122,7 @@ public class ObjectArrayRowsTest
             .WithSchema(s => s.Named().WithField<int>("Id"))
             .Build();
         using var stream = Source("Id\ninvalid\n");
-        Assert.Throws<FormatException>(() => reader.ToObjectArrays(stream).ToArray());
+        Assert.Throws<FormatException>(() => reader.ToObjectArrays(ReaderSource.From(stream, leaveOpen: false)).ToArray());
         Assert.That(stream.CanRead, Is.False);
     }
 
@@ -142,7 +142,7 @@ public class ObjectArrayRowsTest
         }
 
         using var stream = Source("a,b\r\n\"bad\"x,z\r\nc,d");
-        var rows = new CsvReader(profile).ToObjectArrays(stream);
+        var rows = new CsvReader(profile).ToObjectArrays(ReaderSource.From(stream, leaveOpen: false));
         if (skip)
         {
             Assert.That(rows, Is.EqualTo(new[] { new[] { "a", "b" }, new[] { "c", "d" } }));
@@ -168,13 +168,15 @@ public class ObjectArrayRowsTest
     public void ToObjectArrays_EmptyInputYieldsNoRows()
     {
         using var stream = Source("");
-        Assert.That(Reader(false).ToObjectArrays(stream), Is.Empty);
+        Assert.That(Reader(false).ToObjectArrays(ReaderSource.From(stream, leaveOpen: false)), Is.Empty);
     }
 
     [Test]
-    public void ToObjectArrays_ValidatesArgumentsImmediately()
+    public void ToObjectArrays_RejectsNullImmediatelyAndOpensFilesOnEnumeration()
     {
-        Assert.Throws<ArgumentNullException>(() => Reader().ToObjectArrays((Stream)null!));
-        Assert.Throws<FileNotFoundException>(() => Reader().ToObjectArrays(Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".csv")));
+        Assert.Throws<ArgumentNullException>(() => Reader().ToObjectArrays((ReaderSource)null!));
+        var missing = ReaderSource.File(Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".csv"));
+        var rows = Reader().ToObjectArrays(missing);
+        Assert.Throws<FileNotFoundException>(() => rows.First());
     }
 }

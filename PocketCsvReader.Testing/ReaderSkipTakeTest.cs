@@ -7,6 +7,7 @@ namespace PocketCsvReader.Testing;
 public class ReaderSkipTakeTest
 {
     private static MemoryStream Input(string text) => new(Encoding.UTF8.GetBytes(text));
+    private static ReaderSource Source(string text) => ReaderSource.From(Encoding.UTF8.GetBytes(text));
     private static CsvReaderBuilder Builder() => new CsvReaderBuilder()
         .WithDialect(d => d.WithHeader().WithLineTerminator("\n").WithCommentChar('#'));
 
@@ -33,8 +34,8 @@ public class ReaderSkipTakeTest
         using var input = Input(data);
         Assert.That(string.Join(",", csv.To<Number>(input).Select(row => row.Value)), Is.EqualTo(expected));
         Assert.That(input.CanRead, Is.True);
-        Assert.That(string.Join(",", csv.ToArrayString(Input(data)).Select(row => row[0])), Is.EqualTo(expected));
-        Assert.That(string.Join(",", csv.ToDataTable(Input(data)).Rows.Cast<System.Data.DataRow>().Select(row => row[0])),
+        Assert.That(string.Join(",", csv.ToArrayString(Source(data)).Select(row => row[0])), Is.EqualTo(expected));
+        Assert.That(string.Join(",", csv.ToDataTable(Source(data)).Rows.Cast<System.Data.DataRow>().Select(row => row[0])),
             Is.EqualTo(expected));
 
         using var reader = csv.ToDataReader(Input(data));
@@ -91,7 +92,7 @@ public class ReaderSkipTakeTest
     public void EmptyInputsReturnNoRecords(string data)
     {
         var csv = Builder().WithSkip(1).WithTake(2).Build();
-        Assert.That(csv.ToArrayString(Input(data)), Is.Empty);
+        Assert.That(csv.ToArrayString(Source(data)), Is.Empty);
     }
 
     [Test]
@@ -105,11 +106,11 @@ public class ReaderSkipTakeTest
             badRecords++;
             return BadDataAction.SkipRecord;
         }, 1);
-        Assert.That(csv.ToArrayString(Input(data)).Single()[0], Is.EqualTo("2"));
+        Assert.That(csv.ToArrayString(Source(data)).Single()[0], Is.EqualTo("2"));
         Assert.That(badRecords, Is.EqualTo(1));
 
         csv.Profile.BadDataPolicy = null;
-        Assert.Throws<InvalidDataException>(() => csv.ToArrayString(Input(data)).ToArray());
+        Assert.Throws<InvalidDataException>(() => csv.ToArrayString(Source(data)).ToArray());
     }
 
     [TestCase(false)]

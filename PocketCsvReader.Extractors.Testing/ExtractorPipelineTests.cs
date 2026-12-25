@@ -65,7 +65,7 @@ public class ExtractorPipelineTests
             .WithContainerCompression("gzip")
             .WithResource(r => r.WithCompression("gz")).Build();
 
-        await using var rows = reader.ToDbDataReader(source);
+        await using var rows = reader.ToDbDataReader(ReaderSource.From(source, leaveOpen: false));
         Assert.That(await rows.ReadAsync(), Is.True);
         Assert.That(rows["Name"], Is.EqualTo("Été"));
         Assert.That(await rows.ReadAsync(), Is.False);
@@ -98,7 +98,7 @@ public class ExtractorPipelineTests
         byte[] bytes = """[{"id":2}]"""u8.ToArray();
         byte[] line = bytes[1..^1];
         var format = new NdjsonReaderBuilder().WithExtractor(new FixedRangeExtractor(1, line.Length)).Build();
-        await using var rows = format.ToDbDataReader(ExtractorTests.Input(bytes, false));
+        await using var rows = format.ToDbDataReader(ReaderSource.From(ExtractorTests.Input(bytes, false), leaveOpen: false));
         Assert.That(await rows.ReadAsync(), Is.True);
         Assert.That(rows.GetInt32(rows.GetOrdinal("id")), Is.EqualTo(2));
         Assert.That(await rows.ReadAsync(), Is.False);

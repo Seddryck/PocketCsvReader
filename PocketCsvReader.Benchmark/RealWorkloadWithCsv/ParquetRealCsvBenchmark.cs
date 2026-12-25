@@ -102,7 +102,7 @@ public class ParquetRealCsvBenchmark
 
     private CsvDataReader OpenCsv() => _csvReader.ToDataReader(new MemoryStream(_csv, writable: false));
 
-    private ParquetDataReader OpenParquet() => _parquetReader.ToDataReader(new MemoryStream(_parquet, writable: false));
+    private ParquetDataReader OpenParquet() => _parquetReader.ToDataReader(ReaderSource.From(_parquet));
 
     private void Consume(IDataRecord reader, DateOnly date)
     {

@@ -452,8 +452,8 @@ public class JsonReaderTests
         const string content = "[{\"id\":1,\"name\":\"Ada\"},{\"id\":2,\"name\":\"Grace\"}]";
         var json = new JsonReader();
 
-        var arrays = json.ToArrayString(StreamFor(content)).ToArray();
-        var table = json.ToDataTable(StreamFor(content));
+        var arrays = json.ToArrayString(ReaderSource.From(StreamFor(content), leaveOpen: false)).ToArray();
+        var table = json.ToDataTable(ReaderSource.From(StreamFor(content), leaveOpen: false));
 
         Assert.Multiple(() =>
         {

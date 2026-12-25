@@ -16,8 +16,8 @@ public class ParsedRowsTest
         Assert.That(dataReader.Read(), Is.True);
         var expected = Enumerable.Range(0, dataReader.FieldCount)
             .Select(i => dataReader.IsDBNull(i) ? null : dataReader.GetValue(i)).ToArray();
-        var array = new CommonLogReader().ToObjectArrays(arraysStream).Single();
-        var dictionary = new CommonLogReader().ToDictionaries(dictionariesStream).Single();
+        var array = new CommonLogReader().ToObjectArrays(ReaderSource.From(arraysStream, leaveOpen: false)).Single();
+        var dictionary = new CommonLogReader().ToDictionaries(ReaderSource.From(dictionariesStream, leaveOpen: false)).Single();
         Assert.That(array, Is.EqualTo(expected));
         for (var i = 0; i < expected.Length; i++)
             Assert.That(dictionary[dataReader.GetName(i)], Is.EqualTo(expected[i]));

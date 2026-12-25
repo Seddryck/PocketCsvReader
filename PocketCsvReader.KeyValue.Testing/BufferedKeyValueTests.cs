@@ -146,9 +146,10 @@ public class BufferedKeyValueTests
         string content = logfmt ? "a=\"one\\n\" b=first\nb=second a=two\na=last"
             : "a:one\tb:first\nb:second\ta:two\na:last";
         var format = Build(logfmt, 3);
-        var arrays = format.ToArrayString(new MemoryStream(Encoding.UTF8.GetBytes(content))).ToArray();
-        var objects = format.ToObjectArrays(new MemoryStream(Encoding.UTF8.GetBytes(content))).ToArray();
-        var dictionaries = format.ToDictionaries(new MemoryStream(Encoding.UTF8.GetBytes(content))).ToArray();
+        var source = ReaderSource.From(Encoding.UTF8.GetBytes(content));
+        var arrays = format.ToArrayString(source).ToArray();
+        var objects = format.ToObjectArrays(source).ToArray();
+        var dictionaries = format.ToDictionaries(source).ToArray();
         Assert.That(arrays[0], Is.EqualTo(new[] { logfmt ? "one\n" : "one", "first" }));
         Assert.That(objects[0], Is.EqualTo(arrays[0]));
         Assert.That(dictionaries[0]["a"], Is.EqualTo(arrays[0][0]));
