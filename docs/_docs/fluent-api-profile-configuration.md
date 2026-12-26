@@ -22,6 +22,7 @@ A reader profile combines independent settings. Use a format-specific builder so
 <!-- example: configured-reader -->
 ```csharp
 using System.Text;
+using PocketCsvReader;
 using PocketCsvReader.Configuration;
 
 var csv = new CsvReaderBuilder()
@@ -30,7 +31,7 @@ var csv = new CsvReaderBuilder()
     .WithResource(r => r.WithEncoding("utf-8"))
     .Build();
 using var stream = new MemoryStream(Encoding.UTF8.GetBytes("Id,Name\n7,Ada\n"));
-foreach (var row in csv.ToDictionaries(stream))
+foreach (var row in csv.ToDictionaries(ReaderSource.From(stream)))
     Console.WriteLine($"{row["Id"]}: {row["Name"]}");
 ```
 

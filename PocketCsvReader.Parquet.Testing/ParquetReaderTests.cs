@@ -113,7 +113,7 @@ public class ParquetReaderTests
         Assert.That(result.Columns.Single(), Is.EqualTo(new SchemaColumn("Id", typeof(long), true)));
         Assert.That(result.Diagnostics.Single().Code, Is.EqualTo("schema.unsupported-column"));
         stream.Position = 0;
-        using var rows = parquet.ToDataReader(stream, result.Columns.Select(column => column.Name).ToArray());
+        using var rows = parquet.ToDataReader(ReaderSource.From(stream, leaveOpen: false), result.Columns.Select(column => column.Name).ToArray());
         Assert.That(rows.GetFieldType(0), Is.EqualTo(typeof(long)));
         Assert.That(rows.Read(), Is.False);
     }
@@ -122,7 +122,7 @@ public class ParquetReaderTests
     public void ReadsProjectedColumnsAcrossCompressedRowGroups()
     {
         using var stream = CreateFile();
-        using var reader = new ParquetReader().ToDataReader(stream, ["Count", "Id"], leaveOpen: true);
+        using var reader = new ParquetReader().ToDataReader(ReaderSource.From(stream, leaveOpen: true), ["Count", "Id"]);
 
         Assert.That(reader.HasRows, Is.True);
         Assert.That(reader.FieldCount, Is.EqualTo(2));
@@ -159,7 +159,7 @@ public class ParquetReaderTests
         try
         {
             File.WriteAllBytes(filename, stream.ToArray());
-            using var reader = new ParquetReader().ToDataReader(filename);
+            using var reader = new ParquetReader().ToDataReader(ReaderSource.File(filename));
             using var table = new DataTable();
             table.Load(reader);
 
@@ -184,7 +184,7 @@ public class ParquetReaderTests
             writer.Close();
 
         stream.Position = 0;
-        using var reader = new ParquetReader().ToDataReader(stream);
+        using var reader = new ParquetReader().ToDataReader(ReaderSource.From(stream, leaveOpen: false));
         Assert.That(reader.GetName(0), Is.EqualTo("Id"));
         Assert.That(reader.GetFieldType(0), Is.EqualTo(typeof(int)));
         Assert.That(reader.HasRows, Is.False);
@@ -198,7 +198,7 @@ public class ParquetReaderTests
     public void RejectsUnknownProjectedColumn()
     {
         using var stream = CreateFile();
-        Assert.That(() => new ParquetReader().ToDataReader(stream, ["Missing"], leaveOpen: true),
+        Assert.That(() => new ParquetReader().ToDataReader(ReaderSource.From(stream, leaveOpen: true), ["Missing"]),
             Throws.ArgumentException);
         Assert.That(stream.CanRead, Is.True);
     }
@@ -211,7 +211,7 @@ public class ParquetReaderTests
             writer.Close();
 
         stream.Position = 0;
-        Assert.That(() => new ParquetReader().ToDataReader(stream), Throws.TypeOf<NotSupportedException>());
+        Assert.That(() => new ParquetReader().ToDataReader(ReaderSource.From(stream, leaveOpen: false)), Throws.TypeOf<NotSupportedException>());
     }
 
     [Test]
@@ -229,7 +229,7 @@ public class ParquetReaderTests
         }));
 
         stream.Position = 0;
-        using var reader = parquet.ToDataReader(stream);
+        using var reader = parquet.ToDataReader(ReaderSource.From(stream, leaveOpen: false));
         using var table = new DataTable();
         table.Load(reader);
 
@@ -254,11 +254,11 @@ public class ParquetReaderTests
         var parquet = new ParquetReader();
         foreach (var name in new[] { "Zip", "address.Zip" })
         {
-            Assert.That(() => parquet.ToDataReader(stream, [name], leaveOpen: true), Throws.ArgumentException);
+            Assert.That(() => parquet.ToDataReader(ReaderSource.From(stream, leaveOpen: true), [name]), Throws.ArgumentException);
             stream.Position = 0;
         }
 
-        using var reader = parquet.ToDataReader(stream, ["Shipping.Region.Zip", "Address.Zip"]);
+        using var reader = parquet.ToDataReader(ReaderSource.From(stream, leaveOpen: false), ["Shipping.Region.Zip", "Address.Zip"]);
         Assert.That(reader.FieldCount, Is.EqualTo(2));
         Assert.That(reader.GetName(0), Is.EqualTo("Shipping.Region.Zip"));
         Assert.That(reader.GetOrdinal("Address.Zip"), Is.EqualTo(1));

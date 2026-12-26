@@ -195,7 +195,7 @@ def examples_check(root, examples):
     (work / 'DocumentationExamples.csproj').write_text(f'''<Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>Exe</OutputType><TargetFrameworks>net10.0</TargetFrameworks>
-    <IsPackable>false</IsPackable><GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <IsPackable>false</IsPackable>
   </PropertyGroup>
   <ItemGroup>{references}</ItemGroup>
 </Project>\n''', encoding='utf-8')

@@ -13,6 +13,7 @@ internal sealed class ExifDataReader(
     private readonly Action? _rejectSyncRead = readerSource?.RejectSynchronousRead(nameof(ExifReader));
     private IEnumerator<Func<Stream>>? _inputs;
     private ReaderSource.Cursor? _sourceInputs;
+    private ReaderSource.Input? _pendingInput;
 
     public ReaderSourceInfo? CurrentInput { get; private set; }
     private bool _end;
@@ -70,11 +71,15 @@ internal sealed class ExifDataReader(
         if (readerSource is not null)
         {
             _sourceInputs ??= readerSource.Discover();
-            if (await _sourceInputs.Next(useAsync, nameof(ExifReader), cancellationToken).ConfigureAwait(false) is not { } input)
+            _pendingInput ??= await _sourceInputs.Next(useAsync, nameof(ExifReader), cancellationToken).ConfigureAwait(false);
+            if (_pendingInput is not { } input)
             {
                 FinishInputs();
                 return null;
             }
+            // Discovery can trigger cancellation. Retry this input before advancing the cursor.
+            cancellationToken.ThrowIfCancellationRequested();
+            _pendingInput = null;
             var stream = await input.OpenBytes(nameof(ExifReader), useAsync, seekable: false, cancellationToken)
                 .ConfigureAwait(false);
             CurrentInput = new(input.Path, input.Partition);
@@ -177,6 +182,7 @@ internal sealed class ExifDataReader(
         _end = true;
         var sourceInputs = _sourceInputs;
         _sourceInputs = null;
+        _pendingInput = null;
         try { inputs?.Dispose(); }
         finally { sourceInputs?.Dispose(); }
     }

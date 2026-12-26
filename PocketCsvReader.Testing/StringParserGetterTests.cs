@@ -44,8 +44,8 @@ public class StringParserGetterTests
             .WithParsers(p => p.WithParser<string>((string text) => text.ToUpperInvariant()))
             .Build();
         using var arrayStream = new MemoryStream(Encoding.UTF8.GetBytes("Name\nAda\n"));
-        Assert.That(parsedReader.ToArrayString(arrayStream).Single(), Is.EqualTo(new[] { "ADA" }));
+        Assert.That(parsedReader.ToArrayString(ReaderSource.From(arrayStream, leaveOpen: false)).Single(), Is.EqualTo(new[] { "ADA" }));
         using var tableStream = new MemoryStream(Encoding.UTF8.GetBytes("Name\nAda\n"));
-        Assert.That(parsedReader.ToDataTable(tableStream).Rows[0]["Name"], Is.EqualTo("ADA"));
+        Assert.That(parsedReader.ToDataTable(ReaderSource.From(tableStream, leaveOpen: false)).Rows[0]["Name"], Is.EqualTo("ADA"));
     }
 }

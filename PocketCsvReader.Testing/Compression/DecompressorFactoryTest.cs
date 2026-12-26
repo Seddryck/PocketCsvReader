@@ -71,7 +71,7 @@ public class DecompressorFactoryTest
     {
         var factory = DecompressorFactory.Streaming();
         var ex = Assert.Throws<ArgumentOutOfRangeException>(() => factory.GetDecompressor("xyz"));
-        Assert.That(ex.Message, Does.Contain("xyz"));
+        Assert.That(ex!.Message, Does.Contain("xyz"));
         Assert.That(ex.ParamName, Is.EqualTo("key"));
     }
 

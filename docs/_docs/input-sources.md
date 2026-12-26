@@ -130,8 +130,10 @@ var csv = new CsvReaderBuilder().WithDialect(d => d.WithoutHeader().WithLineTerm
 
 using var borrowed = new MemoryStream(Encoding.UTF8.GetBytes("Ada\n"));
 using (var rows = csv.ToDbDataReader(ReaderSource.From(borrowed, leaveOpen: true)))
+{
     if (rows.Read())
         Console.WriteLine(rows.GetString(0));
+}
 Console.WriteLine(borrowed.CanRead);
 
 using var transferred = new MemoryStream(Encoding.UTF8.GetBytes("Grace\n"));

@@ -10,7 +10,7 @@ public class BadDataPolicyTest
     public void DefaultPolicy_ThrowsOnMalformedQuote()
     {
         using var stream = new MemoryStream(Encoding.UTF8.GetBytes("a,b\r\n\"bad\"x,z\r\nc,d"));
-        Assert.Throws<InvalidDataException>(() => new CsvReader(Profile()).ToArrayString(stream).ToArray());
+        Assert.Throws<InvalidDataException>(() => new CsvReader(Profile()).ToArrayString(ReaderSource.From(stream, leaveOpen: false)).ToArray());
     }
 
     [TestCase(4)]
@@ -27,7 +27,7 @@ public class BadDataPolicyTest
         }, 2);
         using var stream = new MemoryStream(Encoding.UTF8.GetBytes("a,b\r\n\"bad\"x,z\r\nc,d"));
 
-        var rows = new CsvReader(profile).ToArrayString(stream).ToArray();
+        var rows = new CsvReader(profile).ToArrayString(ReaderSource.From(stream, leaveOpen: false)).ToArray();
 
         Assert.That(rows, Is.EqualTo(new[] { new[] { "a", "b" }, new[] { "c", "d" } }));
         Assert.That(diagnostics, Has.Count.EqualTo(1));

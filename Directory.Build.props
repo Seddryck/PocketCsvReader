@@ -22,6 +22,7 @@
   </PropertyGroup>
 
   <ItemGroup Condition="$(MSBuildProjectName.EndsWith('Testing'))">
+    <PackageReference Include="System.Text.Json" Version="10.0.16" Condition="'$(TargetFramework)' == 'net8.0' Or '$(TargetFramework)' == 'net9.0'" />
     <PackageReference Include="Microsoft.Testing.Extensions.TrxReport" Version="2.5.3">
       <PrivateAssets>all</PrivateAssets>
     </PackageReference>

@@ -133,7 +133,11 @@ public record Order(
     decimal Total,
     PaymentStatus Status);
 
-public enum PaymentStatus { Pending, Paid }
+public enum PaymentStatus
+{
+    Pending,
+    Paid
+}
 ```
 
 Output:

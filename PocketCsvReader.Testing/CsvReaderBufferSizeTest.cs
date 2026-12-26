@@ -14,7 +14,7 @@ public class CsvReaderBufferSizeTest
     public void BufferConstructor_KeepsCommaDialectAcrossBoundaries()
     {
         using var stream = new MemoryStream(Encoding.UTF8.GetBytes("a,b\r\nc,d"));
-        var rows = new CsvReader(1).ToArrayString(stream).ToArray();
+        var rows = new CsvReader(1).ToArrayString(ReaderSource.From(stream, leaveOpen: false)).ToArray();
         Assert.That(rows, Is.EqualTo(new[] { new[] { "a", "b" }, new[] { "c", "d" } }));
     }
 
@@ -22,7 +22,7 @@ public class CsvReaderBufferSizeTest
     public void ProfileBufferConstructor_HandlesQuotesAndCrlfAcrossBoundaries()
     {
         using var stream = new MemoryStream(Encoding.UTF8.GetBytes("a,b\r\n\"x,y\",z"));
-        var rows = new CsvReader(new CsvProfile(',', '"', "\r\n", false), 1).ToArrayString(stream).ToArray();
+        var rows = new CsvReader(new CsvProfile(',', '"', "\r\n", false), 1).ToArrayString(ReaderSource.From(stream, leaveOpen: false)).ToArray();
         Assert.That(rows, Is.EqualTo(new[] { new[] { "a", "b" }, new[] { "x,y", "z" } }));
     }
 }

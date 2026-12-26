@@ -100,8 +100,8 @@ public class RowNumberTest
     {
         var profile = Profile();
         var reader = new CsvReader(profile);
-        Assert.That(reader.ToObjectArrays(StreamOf(text)), Is.Empty);
-        Assert.That(reader.ToDataTable(StreamOf(text)).Rows, Is.Empty);
+        Assert.That(reader.ToObjectArrays(ReaderSource.From(StreamOf(text), leaveOpen: false)), Is.Empty);
+        Assert.That(reader.ToDataTable(ReaderSource.From(StreamOf(text), leaveOpen: false)).Rows, Is.Empty);
     }
 
     [TestCase("rowNumber", "rowNumber")]
@@ -163,15 +163,16 @@ public class RowNumberTest
     public void Materializers_ExposeTheGeneratedColumnWithAppropriateTypes()
     {
         var reader = new CsvReader(Profile());
-        var table = reader.ToDataTable(StreamOf("name\nAlice\n"));
+        var source = ReaderSource.From(() => StreamOf("name\nAlice\n"));
+        using var table = reader.ToDataTable(source);
         Assert.That(table.Columns[0].ColumnName, Is.EqualTo("rowNumber"));
         Assert.That(table.Columns[0].DataType, Is.EqualTo(typeof(int)));
         Assert.That(table.Rows[0].ItemArray, Is.EqualTo(new object[] { 1, "Alice" }));
-        Assert.That(reader.ToArrayString(StreamOf("name\nAlice\n")).Single(),
+        Assert.That(reader.ToArrayString(source).Single(),
             Is.EqualTo(new[] { "1", "Alice" }));
-        Assert.That(reader.ToObjectArrays(StreamOf("name\nAlice\n")).Single(),
+        Assert.That(reader.ToObjectArrays(source).Single(),
             Is.EqualTo(new object[] { 1, "Alice" }));
-        Assert.That(reader.ToDictionaries(StreamOf("name\nAlice\n")).Single()["rowNumber"],
+        Assert.That(reader.ToDictionaries(source).Single()["rowNumber"],
             Is.TypeOf<int>().And.EqualTo(1));
     }
 
@@ -193,7 +194,7 @@ public class RowNumberTest
     [Test]
     public async Task DbDataReader_ExposesGeneratedMetadataAndAsyncValues()
     {
-        await using var reader = new CsvReader(Profile()).ToDbDataReader(StreamOf("name\nAlice\n"));
+        await using var reader = new CsvReader(Profile()).ToDbDataReader(ReaderSource.From(StreamOf("name\nAlice\n"), leaveOpen: false));
         Assert.That(await reader.ReadAsync(), Is.True);
         Assert.That(reader.GetFieldType(0), Is.EqualTo(typeof(int)));
         Assert.That(reader.GetValue(0), Is.TypeOf<int>().And.EqualTo(1));

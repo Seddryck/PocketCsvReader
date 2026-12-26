@@ -51,9 +51,9 @@ public class ColumnProjectionTests
     public void SharedMaterializersUseProjectedSchema(bool logfmt, string text)
     {
         var format = Build(logfmt);
-        var table = format.ToDataTable(Stream(text));
-        var arrays = format.ToObjectArrays(Stream(text)).ToArray();
-        var dictionaries = format.ToDictionaries(Stream(text)).ToArray();
+        var table = format.ToDataTable(ReaderSource.From(Stream(text), leaveOpen: false));
+        var arrays = format.ToObjectArrays(ReaderSource.From(Stream(text), leaveOpen: false)).ToArray();
+        var dictionaries = format.ToDictionaries(ReaderSource.From(Stream(text), leaveOpen: false)).ToArray();
 
         Assert.That(table.Columns.Cast<DataColumn>().Select(c => c.ColumnName), Is.EqualTo(new[] { "Name", "Id" }));
         Assert.That(table.Rows[0]["Name"], Is.EqualTo("Ada"));

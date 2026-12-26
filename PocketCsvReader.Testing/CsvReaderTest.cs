@@ -71,7 +71,7 @@ public class CsvReaderTest
     public void ToDataTable_PackageAssetFile_Successful(string filename)
     {
         var profile = new CsvProfile(',', '\"', Environment.NewLine, false);
-        var dataTable = new CsvReader(profile).ToDataTable(filename);
+        var dataTable = new CsvReader(profile).ToDataTable(ReaderSource.File(filename));
         Assert.That(dataTable.Rows.Count, Is.EqualTo(1695));
     }
 
@@ -81,7 +81,7 @@ public class CsvReaderTest
     {
         using var stream = File.OpenRead(filename);
         var profile = new CsvProfile(',', '\"', Environment.NewLine, false);
-        var dataTable = new CsvReader(profile).ToDataTable(stream);
+        var dataTable = new CsvReader(profile).ToDataTable(ReaderSource.From(stream, leaveOpen: false));
         Assert.That(dataTable.Rows.Count, Is.EqualTo(1695));
     }
 
@@ -90,7 +90,7 @@ public class CsvReaderTest
     public void ToArrayOfString_PackageAssetFile_Successful(string filename)
     {
         var profile = new CsvProfile(',', '\"', Environment.NewLine, false);
-        var arrays = new CsvReader(profile).ToArrayString(filename);
+        var arrays = new CsvReader(profile).ToArrayString(ReaderSource.File(filename));
         Assert.That(arrays.Count, Is.EqualTo(1695));
     }
 
@@ -100,7 +100,7 @@ public class CsvReaderTest
     {
         using var stream = File.OpenRead(filename);
         var profile = new CsvProfile(',', '\"', Environment.NewLine, false);
-        var arrays = new CsvReader(profile).ToArrayString(stream);
+        var arrays = new CsvReader(profile).ToArrayString(ReaderSource.From(stream, leaveOpen: false));
         Assert.That(arrays.Count, Is.EqualTo(1695));
     }
 

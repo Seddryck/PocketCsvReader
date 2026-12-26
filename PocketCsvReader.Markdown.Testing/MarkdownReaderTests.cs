@@ -136,7 +136,7 @@ public class MarkdownReaderTests
         const string text = "| Key |\n| -- |\n| old |\n\n| Key |\n| -- |\n| first |\n| second |\n| third |";
         var markdown = new MarkdownReaderBuilder().WithSkipTables(1).WithSkip(1).WithTake(1).Build();
         using var input = StreamOf(text);
-        Assert.That(markdown.ToArrayString(input).Single(), Is.EqualTo(new[] { "second" }));
+        Assert.That(markdown.ToArrayString(ReaderSource.From(input, leaveOpen: false)).Single(), Is.EqualTo(new[] { "second" }));
     }
 
     [TestCase(false)]

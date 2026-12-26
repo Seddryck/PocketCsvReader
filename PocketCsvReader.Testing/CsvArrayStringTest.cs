@@ -49,7 +49,7 @@ namespace PocketCsvReader.Testing
                         ?? throw new FileNotFoundException()
             )
             {
-                var rows = reader.ToArrayString(stream);
+                var rows = reader.ToArrayString(ReaderSource.From(stream, leaveOpen: false));
                 Assert.That(rows.Count, Is.EqualTo(21));
             }
         }
@@ -70,7 +70,7 @@ namespace PocketCsvReader.Testing
                         ?? throw new FileNotFoundException()
             )
             {
-                foreach(var row in reader.ToArrayString(stream))
+                foreach(var row in reader.ToArrayString(ReaderSource.From(stream, leaveOpen: false)))
                 {
                     Assert.Multiple(() =>
                     {
@@ -99,8 +99,8 @@ namespace PocketCsvReader.Testing
                         ?? throw new FileNotFoundException()
             )
             {
-                var r = reader.ToArrayString(stream);
-                foreach (var row in reader.ToArrayString(stream))
+                var r = reader.ToArrayString(ReaderSource.From(stream, leaveOpen: false));
+                foreach (var row in reader.ToArrayString(ReaderSource.From(stream, leaveOpen: false)))
                 {
                     Assert.Multiple(() =>
                     {

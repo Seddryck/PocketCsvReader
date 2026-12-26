@@ -71,8 +71,8 @@ public class WebLogReaderTests
     [Test]
     public async Task ToDbDataReader_ExposesWebLogRecords()
     {
-        await using var reader = new CommonLogReader().ToDbDataReader(Text(
-            "127.0.0.1 - frank [10/Oct/2000:13:55:36 -0700] \"GET / HTTP/1.0\" 200 42\n"));
+        await using var reader = new CommonLogReader().ToDbDataReader(ReaderSource.From(Text(
+            "127.0.0.1 - frank [10/Oct/2000:13:55:36 -0700] \"GET / HTTP/1.0\" 200 42\n"), leaveOpen: false));
 
         Assert.That(await reader.ReadAsync(), Is.True);
         Assert.That(reader.GetInt32(reader.GetOrdinal("StatusCode")), Is.EqualTo(200));
@@ -223,8 +223,8 @@ public class WebLogReaderTests
         var common = new CommonLogReader();
         const string line = "127.0.0.1 - frank [10/Oct/2000:13:55:36 -0700] \"GET / HTTP/1.1\" 200 42\n";
 
-        var array = common.ToArrayString(Text(line)).Single();
-        var table = common.ToDataTable(Text(line));
+        var array = common.ToArrayString(ReaderSource.From(Text(line), leaveOpen: false)).Single();
+        var table = common.ToDataTable(ReaderSource.From(Text(line), leaveOpen: false));
         var entry = common.To<CommonEntry>(Text(line)).Single();
 
         Assert.Multiple(() =>

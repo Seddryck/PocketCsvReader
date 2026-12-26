@@ -176,7 +176,7 @@ jobs:
       - name: Install the pinned Avro Rust toolchain
         if: matrix.test.artifact == 'avro'
         working-directory: PocketCsvReader.Avro/native
-        run: rustup show
+        run: rustup toolchain install --no-self-update
 
       - name: Restore
         run: dotnet restore ${{ matrix.test.project }} --nologo
@@ -287,6 +287,8 @@ jobs:
           disable_search: true
           fail_ci_if_error: true
           files: artifacts/coverage/*.xml
+          # The test jobs already produced Cobertura reports. No native or Python coverage discovery is needed.
+          plugins: noop
           use_oidc: true
 
   package:
@@ -379,7 +381,7 @@ jobs:
       - name: Install the pinned Avro Rust toolchain
         if: matrix.package.artifact == 'avro'
         working-directory: PocketCsvReader.Avro/native
-        run: rustup show
+        run: rustup toolchain install --no-self-update
 
       - name: Restore
         run: >-

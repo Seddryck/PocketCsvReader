@@ -26,8 +26,8 @@ public class CombinedLogReaderTests
         Assert.That(reader.IsDBNull(1), Is.True);
         Assert.That(reader.Read(), Is.False);
 
-        var array = combined.ToArrayString(Text(Line)).Single();
-        var table = combined.ToDataTable(Text(Line));
+        var array = combined.ToArrayString(ReaderSource.From(Text(Line), leaveOpen: false)).Single();
+        var table = combined.ToDataTable(ReaderSource.From(Text(Line), leaveOpen: false));
         var entry = combined.To<CombinedEntry>(Text(Line)).Single();
         Assert.That(array, Is.EqualTo(new string?[]
         {

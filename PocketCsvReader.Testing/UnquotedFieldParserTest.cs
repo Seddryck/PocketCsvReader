@@ -61,6 +61,6 @@ public class UnquotedFieldParserTest
             ParserOptimizations = new ParserOptimizationOptions { BufferSize = bufferSize }
         };
         using var stream = new MemoryStream(Encoding.UTF8.GetBytes(csv));
-        return new CsvReader(profile).ToArrayString(stream).ToArray();
+        return new CsvReader(profile).ToArrayString(ReaderSource.From(stream, leaveOpen: false)).ToArray();
     }
 }

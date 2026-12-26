@@ -169,7 +169,7 @@ public class AvroReaderTests
     public void WriterSchemaIsAvailableBeforeReadingAnEmptyForwardOnlyContainer()
     {
         using var input = new ChunkedInput(CreateFile(0), 7);
-        using var rows = new AvroReader().ToDataReader(input, leaveOpen: true);
+        using var rows = new AvroReader().ToDataReader(ReaderSource.From(input, leaveOpen: true));
         Assert.That(rows.WriterSchema.Codec, Is.EqualTo("null"));
         Assert.That(rows.WriterSchema.Fields.Select(field => field.Name), Is.EqualTo(new[] { "id", "text", "payload" }));
         Assert.That(rows.WriterSchema.Fields[1].IsNullable, Is.True);
@@ -294,7 +294,7 @@ public class AvroReaderTests
             using var arrow = await reader.ToArrowStreamAsync(filename);
             using var batch = await arrow.ReadNextRecordBatchAsync();
             Assert.That(batch!.Length, Is.EqualTo(3));
-            using var rows = new AvroReader().ToDataReader(filename);
+            using var rows = new AvroReader().ToDataReader(ReaderSource.File(filename));
             Assert.That(rows.Read(), Is.True);
             Assert.That(rows.GetInt64(0), Is.Zero);
         }
@@ -308,7 +308,7 @@ public class AvroReaderTests
     public void ReadsProjectedRowsWithNullsAndBinaryValues()
     {
         using var input = new MemoryStream(CreateFile(3));
-        var rows = new AvroReader().ToDataReader(input, ["text", "payload", "id"], leaveOpen: true);
+        var rows = new AvroReader().ToDataReader(ReaderSource.From(input, leaveOpen: true), ["text", "payload", "id"]);
         using (rows)
         {
             Assert.That(rows.HasRows, Is.True);
@@ -336,7 +336,7 @@ public class AvroReaderTests
     [Test]
     public async Task EmptyFileKeepsItsSchema()
     {
-        using var rows = new AvroReader().ToDataReader(new MemoryStream(CreateFile(0)));
+        using var rows = new AvroReader().ToDataReader(ReaderSource.From(CreateFile(0)));
         Assert.That(rows.FieldCount, Is.EqualTo(3));
         Assert.That(rows.HasRows, Is.False);
         Assert.That(rows.Read(), Is.False);
@@ -406,7 +406,7 @@ public class AvroReaderTests
         var reader = new AvroReader();
         long Sum()
         {
-            using var rows = reader.ToDataReader(new MemoryStream(file), ["id"]);
+            using var rows = reader.ToDataReader(ReaderSource.From(file), ["id"]);
             long sum = 0;
             while (rows.Read())
                 sum += rows.GetInt64(0);
@@ -471,10 +471,10 @@ public class AvroReaderTests
         var nested = (StructArray)batch.Column(1);
         Assert.That(((Int32Array)nested.Fields[0]).GetValue(0), Is.EqualTo(42));
 
-        using var rows = new AvroReader().ToDataReader(new MemoryStream(file), ["id"]);
+        using var rows = new AvroReader().ToDataReader(ReaderSource.From(file), ["id"]);
         Assert.That(rows.Read(), Is.True);
         Assert.That(rows.GetInt64(0), Is.EqualTo(7));
-        Assert.That(() => new AvroReader().ToDataReader(new MemoryStream(file)), Throws.TypeOf<NotSupportedException>());
+        Assert.That(() => new AvroReader().ToDataReader(ReaderSource.From(file)), Throws.TypeOf<NotSupportedException>());
     }
 
     [Test]
@@ -510,7 +510,7 @@ public class AvroReaderTests
 
         byte[] file = output.ToArray();
         var avro = new AvroReader();
-        using (var rows = avro.ToDataReader(new MemoryStream(file), ["day", "text"]))
+        using (var rows = avro.ToDataReader(ReaderSource.From(file), ["day", "text"]))
         {
             Assert.That(rows.Read(), Is.True);
             Assert.That(() => rows.GetDateTime(0), Throws.TypeOf<InvalidCastException>());
@@ -524,7 +524,7 @@ public class AvroReaderTests
 
         int Scan()
         {
-            using var rows = avro.ToDataReader(new MemoryStream(file), ["day", "text"]);
+            using var rows = avro.ToDataReader(ReaderSource.From(file), ["day", "text"]);
             rows.Read();
             rows.Read();
             rows.Read();

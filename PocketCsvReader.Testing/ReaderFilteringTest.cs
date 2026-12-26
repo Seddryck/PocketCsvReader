@@ -7,6 +7,7 @@ namespace PocketCsvReader.Testing;
 public class ReaderFilteringTest
 {
     private static MemoryStream Input(string text) => new(Encoding.UTF8.GetBytes(text));
+    private static ReaderSource Source(string text) => ReaderSource.From(Encoding.UTF8.GetBytes(text));
     private static CsvReaderBuilder Builder() => new CsvReaderBuilder().WithDialect(d => d.WithHeader().WithLineTerminator("\n"));
 
     [Test]
@@ -20,7 +21,7 @@ public class ReaderFilteringTest
             .WithRowFilter(row => { calls.Add("row"); return row.GetFieldValue<int>("Age") > row.GetFieldValue<int>(3); })
             .Build();
         using var input = Input("Status,Country,Age,Limit\nInactive,BE,bad,0\nActive,FR,bad,0\nActive,BE,17,0\nActive,BE,20,21\nActive,BE,22,21");
-        var result = csv.ToArrayString(input).ToArray();
+        var result = csv.ToArrayString(ReaderSource.From(input, leaveOpen: false)).ToArray();
         Assert.That(result, Has.Length.EqualTo(1));
         Assert.That(result[0][2], Is.EqualTo("22"));
         Assert.That(calls, Is.EqualTo(new[] { "span", "span", "typed", "span", "typed", "row", "span", "typed", "row" }));
@@ -68,7 +69,7 @@ public class ReaderFilteringTest
     public void QuotedAndUnquotedCells_AreEquivalent_AndComparisonIsConfigurable()
     {
         var csv = Builder().WithFilter("Value", "be", StringComparison.OrdinalIgnoreCase).Build();
-        Assert.That(csv.ToArrayString(Input("Value\nBE\n\"BE\"\nFR")).Count(), Is.EqualTo(2));
+        Assert.That(csv.ToArrayString(Source("Value\nBE\n\"BE\"\nFR")).Count(), Is.EqualTo(2));
     }
 
     [Test]
@@ -82,7 +83,7 @@ public class ReaderFilteringTest
         Assert.That(reader.GetDecimal(0), Is.EqualTo(2.5m));
         Assert.That(reader.Read(), Is.False);
         csv = Builder().WithFilter(0, value => int.TryParse(value, out var number) && number > 1).Build();
-        Assert.That(csv.ToArrayString(Input("Value\nbad\n1\n2")).Count(), Is.EqualTo(1));
+        Assert.That(csv.ToArrayString(Source("Value\nbad\n1\n2")).Count(), Is.EqualTo(1));
     }
 
     [Test]
@@ -91,18 +92,18 @@ public class ReaderFilteringTest
         var seen = new List<string?>();
         var csv = Builder().WithDialect(d => d.WithNullSequence("NULL"))
             .WithFilter<string?>(0, value => { seen.Add(value); return true; }).Build();
-        Assert.That(csv.ToArrayString(Input("Value\nNULL\n\"\"\ntext")).Count(), Is.EqualTo(3));
+        Assert.That(csv.ToArrayString(Source("Value\nNULL\n\"\"\ntext")).Count(), Is.EqualTo(3));
         Assert.That(seen, Is.EqualTo(new string?[] { null, "", "text" }));
         var spanCalls = 0;
         csv = Builder().WithDialect(d => d.WithNullSequence("NULL"))
             .WithFilter(0, value => { spanCalls++; return value.IsEmpty; }).Build();
-        Assert.That(csv.ToArrayString(Input("Value\nNULL\n\"\"\ntext")).Count(), Is.EqualTo(1));
+        Assert.That(csv.ToArrayString(Source("Value\nNULL\n\"\"\ntext")).Count(), Is.EqualTo(1));
         Assert.That(spanCalls, Is.EqualTo(2));
         csv = Builder().WithDialect(d => d.WithNullSequence("NULL")).WithFilter<int?>(0, value => value is null || value > 1).Build();
-        Assert.That(csv.ToArrayString(Input("Value\nNULL\n1\n2")).Count(), Is.EqualTo(2));
+        Assert.That(csv.ToArrayString(Source("Value\nNULL\n1\n2")).Count(), Is.EqualTo(2));
         var typedCalls = 0;
         csv = Builder().WithDialect(d => d.WithNullSequence("NULL")).WithFilter<int>(0, value => { typedCalls++; return true; }).Build();
-        Assert.That(csv.ToArrayString(Input("Value\nNULL\n1")).Count(), Is.EqualTo(1));
+        Assert.That(csv.ToArrayString(Source("Value\nNULL\n1")).Count(), Is.EqualTo(1));
         Assert.That(typedCalls, Is.EqualTo(1));
     }
 
@@ -162,10 +163,10 @@ public class ReaderFilteringTest
         ParseSpan<int> parse = span => { calls++; return int.Parse(span); };
         var csv = Builder().WithSchema(s => s.Named().WithField<int>("Value", f => f.WithParser(parse)))
             .WithFilter<int>("Value", value => value > 0).Build();
-        Assert.That(csv.ToObjectArrays(Input("Value\n1\n2")).Select(row => row[0]), Is.EqualTo(new[] { 1, 2 }));
+        Assert.That(csv.ToObjectArrays(Source("Value\n1\n2")).Select(row => row[0]), Is.EqualTo(new[] { 1, 2 }));
         Assert.That(calls, Is.EqualTo(2));
         calls = 0;
-        Assert.That(csv.ToDynamic(Input("Value\n1\n2")).Count(), Is.EqualTo(2));
+        Assert.That(csv.ToDynamic(Source("Value\n1\n2")).Count(), Is.EqualTo(2));
         Assert.That(calls, Is.EqualTo(2));
     }
 
@@ -177,11 +178,11 @@ public class ReaderFilteringTest
         using var reader = csv.ToDataReader(Input("Value\n1"));
         Assert.That(reader.Read(), Is.True);
         Assert.Throws<InvalidOperationException>(() => retained!.GetFieldValue<int>(0));
-        Assert.Throws<ArgumentOutOfRangeException>(() => Builder().WithFilter("Missing", "x").Build().ToArrayString(Input("Value\n1")).ToArray());
-        Assert.Throws<ArgumentOutOfRangeException>(() => Builder().WithFilter(1, "x").Build().ToArrayString(Input("Value\n1")).ToArray());
+        Assert.Throws<ArgumentOutOfRangeException>(() => Builder().WithFilter("Missing", "x").Build().ToArrayString(Source("Value\n1")).ToArray());
+        Assert.Throws<ArgumentOutOfRangeException>(() => Builder().WithFilter(1, "x").Build().ToArrayString(Source("Value\n1")).ToArray());
         Assert.Throws<ArgumentOutOfRangeException>(() => Builder().WithFilter(-1, "x"));
-        Assert.Throws<FormatException>(() => Builder().WithFilter<int>(0, _ => true).Build().ToArrayString(Input("Value\nbad")).ToArray());
-        Assert.Throws<ApplicationException>(() => Builder().WithRowFilter(_ => throw new ApplicationException()).Build().ToArrayString(Input("Value\n1")).ToArray());
+        Assert.Throws<FormatException>(() => Builder().WithFilter<int>(0, _ => true).Build().ToArrayString(Source("Value\nbad")).ToArray());
+        Assert.Throws<ApplicationException>(() => Builder().WithRowFilter(_ => throw new ApplicationException()).Build().ToArrayString(Source("Value\n1")).ToArray());
     }
 
     [TestCase("")]
@@ -225,8 +226,8 @@ public class ReaderFilteringTest
     [Test]
     public void DataTable_FiltersBeforeMaterialization_AndNoFiltersKeepAllRows()
     {
-        Assert.That(Builder().WithFilter<int>(0, x => x > 1).Build().ToDataTable(Input("Value\n1\n2")).Rows.Count, Is.EqualTo(1));
-        Assert.That(Builder().Build().ToArrayString(Input("Value\n1\n2")).Count(), Is.EqualTo(2));
+        Assert.That(Builder().WithFilter<int>(0, x => x > 1).Build().ToDataTable(Source("Value\n1\n2")).Rows.Count, Is.EqualTo(1));
+        Assert.That(Builder().Build().ToArrayString(Source("Value\n1\n2")).Count(), Is.EqualTo(2));
     }
 
     [TestCase(CsvInputMode.DecodedChars)]

@@ -65,7 +65,7 @@ public class RowShapeParserCachingTest
     {
         using var stream = new MemoryStream(bytes);
         var before = GC.GetAllocatedBytesForCurrentThread();
-        Assert.That(reader.ToObjectArrays(stream).Count(), Is.EqualTo(1000));
+        Assert.That(reader.ToObjectArrays(ReaderSource.From(stream, leaveOpen: false)).Count(), Is.EqualTo(1000));
         return GC.GetAllocatedBytesForCurrentThread() - before;
     }
 }

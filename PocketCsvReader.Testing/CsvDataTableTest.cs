@@ -24,7 +24,7 @@ public class CsvDataTableTest
         using var stream = new MemoryStream(Encoding.UTF8.GetBytes(content));
         var reader = new CsvReaderBuilder().WithDialect(d => d.WithDelimiter(';').WithHeader()).Build();
 
-        using var table = reader.ToDataTable(stream);
+        using var table = reader.ToDataTable(ReaderSource.From(stream, leaveOpen: false));
 
         Assert.That(table.Columns.Cast<DataColumn>().Select(column => column.ColumnName), Is.EqualTo(expectedNames));
         Assert.That(table.Rows[0].ItemArray, Is.EqualTo(expectedValues));
@@ -42,9 +42,10 @@ public class CsvDataTableTest
                 .WithSchema(s => s.Named().WithField<long>("Amount").WithField<string>("Customer"))
                 .Build();
 
-            using var defaultTable = reader.ToDataTable(filename);
-            using var textTable = reader.ToDataTable(filename, columnTypes: DataTableColumnTypes.Text);
-            using var schemaTable = reader.ToDataTable(filename, columnTypes: DataTableColumnTypes.Schema);
+            var source = ReaderSource.File(filename);
+            using var defaultTable = reader.ToDataTable(source);
+            using var textTable = reader.ToDataTable(source, columnTypes: DataTableColumnTypes.Text);
+            using var schemaTable = reader.ToDataTable(source, columnTypes: DataTableColumnTypes.Schema);
 
             Assert.That(defaultTable.Columns["Amount"]!.DataType, Is.EqualTo(typeof(string)));
             Assert.That(defaultTable.Rows[0]["Amount"], Is.EqualTo("0042"));
@@ -77,7 +78,7 @@ public class CsvDataTableTest
             .WithRowNumber("Row")
             .Build();
 
-        using var table = reader.ToDataTable(stream, columnTypes);
+        using var table = reader.ToDataTable(ReaderSource.From(stream, leaveOpen: false), columnTypes);
         var useSchema = columnTypes == DataTableColumnTypes.Schema;
 
         Assert.That(table.Columns["Row"]!.DataType, Is.EqualTo(typeof(int)));
@@ -100,8 +101,8 @@ public class CsvDataTableTest
         using var schemaStream = new MemoryStream(Encoding.UTF8.GetBytes(content));
         using var textStream = new MemoryStream(Encoding.UTF8.GetBytes(content));
 
-        using var schemaTable = reader.ToDataTable(schemaStream, DataTableColumnTypes.Schema);
-        using var textTable = reader.ToDataTable(textStream, DataTableColumnTypes.Text);
+        using var schemaTable = reader.ToDataTable(ReaderSource.From(schemaStream, leaveOpen: false), DataTableColumnTypes.Schema);
+        using var textTable = reader.ToDataTable(ReaderSource.From(textStream, leaveOpen: false), DataTableColumnTypes.Text);
 
         Assert.That(schemaTable.Rows, Is.Empty);
         Assert.That(schemaTable.Columns.Cast<DataColumn>().Select(column => (column.ColumnName, column.DataType)),
@@ -125,7 +126,7 @@ public class CsvDataTableTest
                     ?? throw new FileNotFoundException()
         )
         {
-            var dataTable = reader.ToDataTable(stream);
+            var dataTable = reader.ToDataTable(ReaderSource.From(stream, leaveOpen: false));
             Assert.That(dataTable.Columns.Count, Is.EqualTo(14));
             Assert.That(dataTable.Rows.Count, Is.EqualTo(21));
         }
@@ -145,7 +146,7 @@ public class CsvDataTableTest
 
             var profile = new CsvProfile(fieldSeparator, '`', '`', recordSeparator, false, true, 4096, "_", missingCell);
             var reader = new CsvReader(profile);
-            var dataTable = reader.ToDataTable(stream);
+            var dataTable = reader.ToDataTable(ReaderSource.From(stream, leaveOpen: false));
 
             Assert.That(dataTable.Rows[0].ItemArray[0], Is.EqualTo("a"));
             Assert.That(dataTable.Rows[0].ItemArray[1], Is.EqualTo("b"));
@@ -182,7 +183,7 @@ public class CsvDataTableTest
             stream.Position = 0;
             var profile = new CsvProfile(fieldSeparator, '`', '`', recordSeparator, false, true, 4096, emptyCell, "_");
             var reader = new CsvReader(profile);
-            var dataTable = reader.ToDataTable(stream);
+            var dataTable = reader.ToDataTable(ReaderSource.From(stream, leaveOpen: false));
 
             Assert.That(dataTable.Rows[0].ItemArray[0], Is.EqualTo("a"));
             Assert.That(dataTable.Rows[0].ItemArray[1], Is.EqualTo("b"));
@@ -222,7 +223,7 @@ public class CsvDataTableTest
             .WithSequence(string.Empty, "(empty)")
             .Build());
         var reader = new CsvReader(profile, bufferSize);
-        var dataTable = reader.ToDataTable(stream);
+        var dataTable = reader.ToDataTable(ReaderSource.From(stream, leaveOpen: false));
         Assert.That(dataTable.Rows, Has.Count.EqualTo(4));
         Assert.That(dataTable.Columns, Has.Count.EqualTo(fieldCount));
         foreach (DataRow row in dataTable.Rows)
@@ -242,7 +243,7 @@ public class CsvDataTableTest
     {
         using var stream = new MemoryStream(Encoding.UTF8.GetBytes(text));
         var reader = new CsvReader(new CsvProfile(';', '\'', '\\', "\r\n", false, false, 4096, "foo", "(null)"));
-        var dataTable = reader.ToDataTable(stream);
+        var dataTable = reader.ToDataTable(ReaderSource.From(stream, leaveOpen: false));
         Assert.That(dataTable.Columns, Has.Count.EqualTo(columnCount));
         Assert.That(dataTable.Rows[0][0], Is.EqualTo("azerty"));
         Assert.That(dataTable.Rows[0][1], Is.EqualTo("foo"));
@@ -260,7 +261,7 @@ public class CsvDataTableTest
         var profile = CsvProfile.SemiColumnDoubleQuote;
         var reader = new CsvReader(profile, 1024);
 
-        var ex = Assert.Throws<InvalidDataException>(() => reader.ToDataTable(stream));
+        var ex = Assert.Throws<InvalidDataException>(() => reader.ToDataTable(ReaderSource.From(stream, leaveOpen: false)));
         Assert.That(ex!.Message, Does.Contain(string.Format("record {0} ", rowNumber)));
         Assert.That(ex.Message, Does.Contain(string.Format("{0} more", moreField)));
     }
@@ -271,7 +272,7 @@ public class CsvDataTableTest
         using var stream = new MemoryStream(Encoding.UTF8.GetBytes("a;;c"));
         var profile = CsvProfile.SemiColumnDoubleQuote;
         var reader = new CsvReader(profile);
-        var dataTable = reader.ToDataTable(stream);
+        var dataTable = reader.ToDataTable(ReaderSource.From(stream, leaveOpen: false));
         Assert.That(dataTable.Rows[0][1], Is.EqualTo(string.Empty));
     }
 
@@ -281,7 +282,7 @@ public class CsvDataTableTest
         using var stream = new MemoryStream(Encoding.UTF8.GetBytes("a;b;c\r\na;b\r\na;b;c"));
         var profile = new CsvProfile(';', '"', '\\', "\r\n", false, true, 512, string.Empty, "(null)");
         var reader = new CsvReader(profile);
-        var dataTable = reader.ToDataTable(stream);
+        var dataTable = reader.ToDataTable(ReaderSource.From(stream, leaveOpen: false));
         Assert.That(dataTable.Rows[1][2], Is.EqualTo("(null)"));
     }
 
@@ -299,7 +300,7 @@ public class CsvDataTableTest
         using var stream = new MemoryStream(Encoding.UTF8.GetBytes(content));
         var profile = new CsvProfile(new DialectDescriptor { Header = false, Delimiter = ';', CommentChar = '#', DoubleQuote = false });
         var reader = new CsvReader(profile);
-        var dataTable = reader.ToDataTable(stream);
+        var dataTable = reader.ToDataTable(ReaderSource.From(stream, leaveOpen: false));
         Assert.That(dataTable.Rows.Count, Is.EqualTo(2));
         Assert.That(dataTable.Columns.Count, Is.EqualTo(3));
     }

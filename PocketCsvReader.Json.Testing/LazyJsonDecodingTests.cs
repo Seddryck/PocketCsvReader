@@ -103,8 +103,8 @@ public class LazyJsonDecodingTests<TProfile>
     {
         using var stream = new MemoryStream(Encoding.UTF8.GetBytes("""{"text":"line\nfeed"}"""));
         var table = typeof(TProfile) == typeof(NdjsonProfile)
-            ? new NdjsonReaderBuilder().Build().ToDataTable(stream)
-            : new JsonReaderBuilder().Build().ToDataTable(stream);
+            ? new NdjsonReaderBuilder().Build().ToDataTable(ReaderSource.From(stream, leaveOpen: false))
+            : new JsonReaderBuilder().Build().ToDataTable(ReaderSource.From(stream, leaveOpen: false));
         Assert.That(table.Rows[0]["text"], Is.EqualTo("line\nfeed"));
     }
 

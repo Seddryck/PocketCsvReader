@@ -61,7 +61,7 @@ public class NullDefaultTests
         Assert.That(reader.GetFieldValue<decimal?>(0), Is.EqualTo(1.25m));
 
         using var parsedStream = Source("Amount\nNULL\n12,5\n");
-        Assert.That(csv.ToDictionaries(parsedStream).Select(row => row["Amount"]).ToArray(),
+        Assert.That(csv.ToDictionaries(ReaderSource.From(parsedStream, leaveOpen: false)).Select(row => row["Amount"]).ToArray(),
             Is.EqualTo(new object[] { 1.25m, 12.5m }));
     }
 
@@ -100,7 +100,7 @@ public class NullDefaultTests
     public void ToArrayString_PreservesSourceNullsAndEmptyText()
     {
         using var stream = Source(TextOutputInput);
-        var rows = CreateTextOutputReader().ToArrayString(stream).ToArray();
+        var rows = CreateTextOutputReader().ToArrayString(ReaderSource.From(stream, leaveOpen: false)).ToArray();
 
         Assert.That(rows, Is.EqualTo(new[]
         {
@@ -131,12 +131,12 @@ public class NullDefaultTests
     {
         var csv = CreateTextOutputReader();
         using var textStream = Source(TextOutputInput);
-        using var textTable = csv.ToDataTable(textStream, DataTableColumnTypes.Text);
+        using var textTable = csv.ToDataTable(ReaderSource.From(textStream, leaveOpen: false), DataTableColumnTypes.Text);
         Assert.That(textTable.Rows[0].ItemArray, Is.EqualTo(new object[] { DBNull.Value, DBNull.Value }));
         Assert.That(textTable.Rows[1].ItemArray, Is.EqualTo(new object[] { "12.5", string.Empty }));
 
         using var schemaStream = Source(TextOutputInput);
-        using var schemaTable = csv.ToDataTable(schemaStream, DataTableColumnTypes.Schema);
+        using var schemaTable = csv.ToDataTable(ReaderSource.From(schemaStream, leaveOpen: false), DataTableColumnTypes.Schema);
         Assert.That(schemaTable.Rows[0].ItemArray, Is.EqualTo(new object[] { 0m, "unknown" }));
         Assert.That(schemaTable.Rows[1].ItemArray, Is.EqualTo(new object[] { 12.5m, string.Empty }));
     }

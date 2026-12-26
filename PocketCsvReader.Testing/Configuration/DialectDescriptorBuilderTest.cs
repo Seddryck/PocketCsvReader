@@ -29,7 +29,7 @@ public class DialectDescriptorBuilderTest
         var dialect = new DialectDescriptorBuilder().WithoutQuoteChar().WithoutHeader().Build();
         using var stream = new MemoryStream(Encoding.UTF8.GetBytes("a,b\r\nc,d"));
 
-        var rows = new CsvReader(new CsvProfile(dialect)).ToArrayString(stream).ToArray();
+        var rows = new CsvReader(new CsvProfile(dialect)).ToArrayString(ReaderSource.From(stream, leaveOpen: false)).ToArray();
 
         Assert.That(rows, Is.EqualTo(new[] { new[] { "a", "b" }, new[] { "c", "d" } }));
     }

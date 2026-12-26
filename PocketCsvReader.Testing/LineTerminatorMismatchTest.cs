@@ -21,7 +21,7 @@ public class LineTerminatorMismatchTest
         };
         using var stream = new MemoryStream(Encoding.UTF8.GetBytes("ab\r,cd\r\nef"));
 
-        var rows = new CsvReader(profile).ToArrayString(stream).ToArray();
+        var rows = new CsvReader(profile).ToArrayString(ReaderSource.From(stream, leaveOpen: false)).ToArray();
 
         Assert.That(rows, Is.EqualTo(new[] { new[] { "ab\r", "cd" }, new[] { "ef" } }));
     }
@@ -31,7 +31,7 @@ public class LineTerminatorMismatchTest
     {
         var dialect = new DialectDescriptorBuilder().WithLineTerminator("\r\n").WithoutHeader().Build();
         using var stream = new MemoryStream(Encoding.UTF8.GetBytes("ab\r"));
-        var rows = new CsvReader(new CsvProfile(dialect)).ToArrayString(stream).ToArray();
+        var rows = new CsvReader(new CsvProfile(dialect)).ToArrayString(ReaderSource.From(stream, leaveOpen: false)).ToArray();
         Assert.That(rows.Single(), Is.EqualTo(new[] { "ab\r" }));
     }
 }

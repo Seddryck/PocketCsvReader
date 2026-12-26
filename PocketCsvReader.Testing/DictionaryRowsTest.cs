@@ -16,7 +16,7 @@ public class DictionaryRowsTest
             .Build();
         using var stream = Source("Name,Price,Id\nAda,12.5,1\nNULL,3.5,2\n");
 
-        var rows = reader.ToDictionaries(stream).ToArray();
+        var rows = reader.ToDictionaries(ReaderSource.From(stream, leaveOpen: false)).ToArray();
 
         Assert.That(rows[0]["Id"], Is.TypeOf<int>().And.EqualTo(1));
         Assert.That(rows[0]["Price"], Is.TypeOf<decimal>().And.EqualTo(12.5m));
@@ -32,7 +32,7 @@ public class DictionaryRowsTest
         try
         {
             File.WriteAllText(path, "Name\nBefore\n");
-            var rows = Reader().ToDictionaries(path);
+            var rows = Reader().ToDictionaries(ReaderSource.File(path));
             File.WriteAllText(path, "Name\nAfter\n");
             Assert.That(rows.Single()["Name"], Is.EqualTo("After"));
             using var exclusive = File.Open(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
@@ -44,7 +44,7 @@ public class DictionaryRowsTest
     public void ToDictionaries_HeaderlessInputUsesReaderGeneratedNames()
     {
         using var stream = Source("1,Ada\n");
-        var row = Reader(false).ToDictionaries(stream).Single();
+        var row = Reader(false).ToDictionaries(ReaderSource.From(stream, leaveOpen: false)).Single();
         Assert.That(row.Keys, Is.EqualTo(new[] { "field_0", "field_1" }));
         Assert.That(row.Values, Is.EqualTo(new[] { "1", "Ada" }));
     }
@@ -53,7 +53,7 @@ public class DictionaryRowsTest
     public void ToDictionaries_UnnamedAndCaseDistinctHeadersUseReaderNames()
     {
         using var stream = Source(",Name,name\n1,Ada,Grace\n");
-        var row = Reader().ToDictionaries(stream).Single();
+        var row = Reader().ToDictionaries(ReaderSource.From(stream, leaveOpen: false)).Single();
         Assert.That(row.Keys, Is.EqualTo(new[] { "field_1", "Name", "name" }));
     }
 
@@ -61,7 +61,7 @@ public class DictionaryRowsTest
     public void ToDictionaries_DuplicateNamesThrowAndDisposeStream()
     {
         using var stream = Source("Name,Name\nAda,Grace\n");
-        Assert.Throws<InvalidDataException>(() => Reader().ToDictionaries(stream).ToArray());
+        Assert.Throws<InvalidDataException>(() => Reader().ToDictionaries(ReaderSource.From(stream, leaveOpen: false)).ToArray());
         Assert.That(stream.CanRead, Is.False);
     }
 
@@ -69,7 +69,7 @@ public class DictionaryRowsTest
     public void ToDictionaries_IsLazyForwardOnlyAndDisposesOnEarlyExit()
     {
         using var stream = new ForwardStream("Name\nAda\n" + string.Concat(Enumerable.Repeat("Grace\n", 10000)));
-        var rows = Reader().ToDictionaries(stream);
+        var rows = Reader().ToDictionaries(ReaderSource.From(stream, leaveOpen: false));
         Assert.That(stream.BytesRead, Is.Zero);
         using (var iterator = rows.GetEnumerator())
         {
@@ -84,7 +84,7 @@ public class DictionaryRowsTest
     public void ToDictionaries_EmptyInputYieldsNoRows()
     {
         using var stream = Source("");
-        Assert.That(Reader(false).ToDictionaries(stream), Is.Empty);
+        Assert.That(Reader(false).ToDictionaries(ReaderSource.From(stream, leaveOpen: false)), Is.Empty);
     }
 
     [Test]
@@ -108,7 +108,7 @@ public class DictionaryRowsTest
             .WithParsers(p => p.WithParser<string>((string text) => text.ToUpperInvariant()))
             .Build();
         using var stream = Source("Id,Name\nx42,Ada\n");
-        var row = reader.ToDictionaries(stream).Single();
+        var row = reader.ToDictionaries(ReaderSource.From(stream, leaveOpen: false)).Single();
         Assert.That(row["Id"], Is.EqualTo(42));
         Assert.That(row["Name"], Is.EqualTo("ADA"));
     }

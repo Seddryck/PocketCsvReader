@@ -14,7 +14,7 @@ public class DbDataReaderAdapterTest
     public async Task ToDbDataReader_ExposesStandardContractForSyncAndAsyncReads()
     {
         var profile = new CsvProfile(',', '"', "\n", false);
-        await using DbDataReader reader = new CsvReader(profile).ToDbDataReader(Text("1,Ada\n2,Grace"));
+        await using DbDataReader reader = new CsvReader(profile).ToDbDataReader(ReaderSource.From(Text("1,Ada\n2,Grace"), leaveOpen: false));
 
         Assert.That(reader, Is.InstanceOf<IDataReader>());
         Assert.That(reader.Read(), Is.True);
@@ -30,7 +30,7 @@ public class DbDataReaderAdapterTest
     public async Task HasRows_BuffersFirstRecordWithoutSkippingIt()
     {
         var profile = new CsvProfile(',', '"', "\n", false);
-        await using var reader = new CsvReader(profile).ToDbDataReader(Text("1,Ada"));
+        await using var reader = new CsvReader(profile).ToDbDataReader(ReaderSource.From(Text("1,Ada"), leaveOpen: false));
 
         Assert.That(reader.HasRows, Is.True);
         Assert.That(await reader.ReadAsync(), Is.True);
@@ -43,7 +43,7 @@ public class DbDataReaderAdapterTest
     public void HasRows_EmptyInput_IsFalse()
     {
         var profile = new CsvProfile(',', '"', "\n", false);
-        using var reader = new CsvReader(profile).ToDbDataReader(Text(string.Empty));
+        using var reader = new CsvReader(profile).ToDbDataReader(ReaderSource.From(Text(string.Empty), leaveOpen: false));
 
         Assert.That(reader.HasRows, Is.False);
         Assert.That(reader.Read(), Is.False);
@@ -54,7 +54,7 @@ public class DbDataReaderAdapterTest
     {
         var profile = new CsvProfile(',', '"', "\n", false);
         await using var stream = new AsyncOnlyStream(Encoding.UTF8.GetBytes("1,Ada\n"));
-        await using var reader = new CsvReader(profile).ToDbDataReader(stream);
+        await using var reader = new CsvReader(profile).ToDbDataReader(ReaderSource.From(stream, leaveOpen: false));
 
         Assert.That(await reader.ReadAsync(), Is.True);
         Assert.That(reader.GetString(1), Is.EqualTo("Ada"));
@@ -66,7 +66,7 @@ public class DbDataReaderAdapterTest
     {
         var profile = new CsvProfile(',', '"', "\n", false);
         profile.ParserOptimizations = profile.ParserOptimizations with { BufferSize = 4 };
-        await using var reader = new CsvReader(profile).ToDbDataReader(Text("abcdefgh,42\nx,7"));
+        await using var reader = new CsvReader(profile).ToDbDataReader(ReaderSource.From(Text("abcdefgh,42\nx,7"), leaveOpen: false));
 
         Assert.That(await reader.ReadAsync(), Is.True);
         Assert.That(reader.GetString(0), Is.EqualTo("abcdefgh"));
@@ -77,7 +77,7 @@ public class DbDataReaderAdapterTest
     public void Read_MalformedRecord_ThrowsInvalidDataException()
     {
         var profile = new CsvProfile(',', '"', "\n", false);
-        using var reader = new CsvReader(profile).ToDbDataReader(Text("\"unterminated"));
+        using var reader = new CsvReader(profile).ToDbDataReader(ReaderSource.From(Text("\"unterminated"), leaveOpen: false));
 
         Assert.That(() => reader.Read(), Throws.TypeOf<InvalidDataException>());
     }
@@ -89,7 +89,7 @@ public class DbDataReaderAdapterTest
         var profile = new CsvProfile(
             new DialectDescriptorBuilder().WithDelimiter(',').WithLineTerminator("\n").WithoutHeader().Build(),
             resource: new ResourceDescriptorBuilder().WithEncoding("utf-8").WithCompression("gz").Build());
-        await using var reader = new CsvReader(profile).ToDbDataReader(compressed);
+        await using var reader = new CsvReader(profile).ToDbDataReader(ReaderSource.From(compressed, leaveOpen: false));
 
         Assert.That(await reader.ReadAsync(), Is.True);
         Assert.That(reader.GetString(1), Is.EqualTo("Ada"));
@@ -100,7 +100,7 @@ public class DbDataReaderAdapterTest
     {
         var stream = new BlockingAsyncStream();
         var profile = new CsvProfile(',', '"', "\n", false);
-        var reader = new CsvReader(profile).ToDbDataReader(stream);
+        var reader = new CsvReader(profile).ToDbDataReader(ReaderSource.From(stream, leaveOpen: false));
         using var cancellation = new CancellationTokenSource();
         var read = reader.ReadAsync(cancellation.Token);
 

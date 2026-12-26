@@ -125,11 +125,11 @@ public class JsonTableReaderTests
         const string content = """[/* header */ ["id","name",], [1,"Ada",],]""";
         var profile = new JsonProfile(allowComments: true, allowTrailingCommas: true);
         var reader = new JsonTableReader(profile);
-        var row = reader.ToDictionaries(Input(content)).Single();
+        var row = reader.ToDictionaries(ReaderSource.From(Input(content), leaveOpen: false)).Single();
         Assert.That(row["id"], Is.EqualTo("1"));
         Assert.That(row["name"], Is.EqualTo("Ada"));
 
-        using var table = reader.ToDataTable(Input(content));
+        using var table = reader.ToDataTable(ReaderSource.From(Input(content), leaveOpen: false));
         Assert.That(table.Rows[0]["name"], Is.EqualTo("Ada"));
     }
 
