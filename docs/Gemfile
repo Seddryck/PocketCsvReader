@@ -9,7 +9,7 @@ ruby '~> 3.3.0'
 #
 # This will help ensure the proper Jekyll version is running.
 # Happy Jekylling!
-gem 'jekyll', '~> 4.2', '>= 4.2.2'
+gem 'jekyll', '~> 4.4', '>= 4.4.1'
 # Liquid 4.0.3 calls Object#tainted?, removed in Ruby 3.2.
 gem 'liquid', '~> 4.0', '>= 4.0.4'
 
