@@ -236,12 +236,28 @@ jobs:
     needs: test
     runs-on: windows-2025
     steps:
-      - name: Download coverage results
+      # Keep digest verification but bypass the deprecated Buffer() call in actions/toolkit#2003.
+      - &download-coverage
+        name: Download coverage results
         uses: actions/download-artifact@v8
         with:
           pattern: test-results-*
-          path: artifacts
-          merge-multiple: true
+          path: ${{ runner.temp }}/coverage-archives
+          skip-decompress: true
+
+      - &extract-coverage
+        name: Extract coverage results
+        shell: pwsh
+        run: |
+          $archives = @(Get-ChildItem "$env:RUNNER_TEMP/coverage-archives" -Recurse -File)
+          foreach ($archive in $archives) {
+            [IO.Compression.ZipFile]::ExtractToDirectory($archive.FullName, (Join-Path $PWD 'artifacts'), $true)
+          }
+
+          $reports = @(Get-ChildItem artifacts/coverage -Filter *.cobertura.xml -File)
+          if ($archives.Count -eq 0 -or $reports.Count -ne $archives.Count) {
+            throw "Expected one coverage report per archive, found $($reports.Count) reports in $($archives.Count) archives."
+          }
 
       - name: Require 10% line coverage
         shell: pwsh
@@ -273,12 +289,8 @@ jobs:
       contents: read
       id-token: write
     steps:
-      - name: Download coverage results
-        uses: actions/download-artifact@v8
-        with:
-          pattern: test-results-*
-          path: artifacts
-          merge-multiple: true
+      - *download-coverage
+      - *extract-coverage
 
       - name: Upload coverage to Codecov
         if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
@@ -421,8 +433,16 @@ jobs:
         uses: actions/download-artifact@v8
         with:
           pattern: nuget-package-*-${{ needs.version.outputs.semVer }}
-          path: artifacts/packages
-          merge-multiple: true
+          path: ${{ runner.temp }}/package-archives
+          skip-decompress: true
+
+      - &extract-packages
+        name: Extract NuGet packages
+        shell: pwsh
+        run: |
+          foreach ($archive in Get-ChildItem "$env:RUNNER_TEMP/package-archives" -Recurse -File) {
+            [IO.Compression.ZipFile]::ExtractToDirectory($archive.FullName, (Join-Path $PWD 'artifacts/packages'))
+          }
 
       - name: Validate NuGet packages
         shell: pwsh
@@ -510,7 +530,10 @@ jobs:
         uses: actions/download-artifact@v8
         with:
           name: nuget-packages-${{ needs.version.outputs.semVer }}
-          path: artifacts/packages
+          path: ${{ runner.temp }}/package-archives
+          skip-decompress: true
+
+      - *extract-packages
 
       - name: Revalidate complete package set
         shell: pwsh
